@@ -1,0 +1,21 @@
+<?php
+
+return [
+    'api_enabled' => env('ZATCA_API_ENABLED', false),
+    'production_enabled' => env('ZATCA_PRODUCTION_ENABLED', false),
+    'environment' => env('ZATCA_ENV', 'sandbox'),
+    'http_timeout' => (int) env('ZATCA_HTTP_TIMEOUT', 30),
+    'connect_timeout' => (int) env('ZATCA_CONNECT_TIMEOUT', 10),
+    'environments' => [
+        'sandbox' => ['base_url' => env('ZATCA_SANDBOX_BASE_URL', '')],
+        'simulation' => ['base_url' => env('ZATCA_SIMULATION_BASE_URL', '')],
+        'production' => ['base_url' => env('ZATCA_PRODUCTION_BASE_URL', '')],
+    ],
+    'paths' => [
+        'compliance_csid' => env('ZATCA_COMPLIANCE_CSID_PATH', '/compliance'),
+        'compliance_invoices' => env('ZATCA_COMPLIANCE_INVOICES_PATH', '/compliance/invoices'),
+        'production_csid' => env('ZATCA_PRODUCTION_CSID_PATH', '/production/csids'),
+        'reporting' => env('ZATCA_REPORTING_PATH', '/invoices/reporting/single'),
+        'clearance' => env('ZATCA_CLEARANCE_PATH', '/invoices/clearance/single'),
+    ],
+];

@@ -1,0 +1,14 @@
+{
+  "validationResults": {
+    "status": "ERROR",
+    "errorMessages": [
+      {
+        "type": "ERROR",
+        "code": "BR-KSA-37",
+        "category": "KSA",
+        "message": "FAKE fixture: invalid building number."
+      }
+    ]
+  },
+  "reportingStatus": "NOT_REPORTED"
+}

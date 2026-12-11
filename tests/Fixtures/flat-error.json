@@ -1,0 +1,12 @@
+{
+  "invoiceHash": "FAKE-INVOICE-HASH",
+  "status": "Not Reported",
+  "warnings": null,
+  "errors": [
+    {
+      "category": "QR-Code-Errors",
+      "code": "Missing-QR-Code",
+      "message": "FAKE fixture: QR payload is missing."
+    }
+  ]
+}

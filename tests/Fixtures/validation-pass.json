@@ -1,0 +1,12 @@
+{
+  "validationResults": {
+    "status": "PASS",
+    "infoMessages": {
+      "type": "INFO",
+      "code": "FAKE-INFO-CODE",
+      "category": "FAKE-CATEGORY",
+      "message": "FAKE fixture: validation passed."
+    }
+  },
+  "status": "PASS"
+}
