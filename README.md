@@ -6,21 +6,8 @@ Requires PHP `^8.2` and Laravel `^12.0`, matching the phase 2 source application
 
 ## Install
 
-No registry publication is assumed. In a consuming Laravel application's `composer.json`, add this checkout as a path repository and require it:
-
-```json
-{
-    "repositories": [
-        {"type": "path", "url": "/home/ahmed/opensource/laravel-zatca"}
-    ],
-    "require": {
-        "ahmedgamal/laravel-zatca": "@dev"
-    }
-}
-```
-
 ```sh
-composer update ahmedgamal/laravel-zatca --with-dependencies
+composer require ahmedgamal/laravel-zatca
 php artisan vendor:publish --tag=zatca-config
 ```
 

@@ -1,8 +1,30 @@
 {
     "name": "ahmedgamal/laravel-zatca",
-    "description": "Laravel ZATCA invoice XML, signing, TLV QR and explicit onboarding, clearance and reporting clients.",
+    "description": "Builds and signs ZATCA invoice XML, generates TLV QR codes, and provides onboarding, clearance and reporting clients for Laravel.",
     "type": "library",
     "license": "MIT",
+    "keywords": [
+        "laravel",
+        "zatca",
+        "e-invoicing",
+        "fatoorah",
+        "saudi",
+        "ubl",
+        "qr",
+        "php"
+    ],
+    "authors": [
+        {
+            "name": "Ahmed Gamal",
+            "homepage": "https://github.com/ahmed-gamal-dev",
+            "role": "Developer"
+        }
+    ],
+    "homepage": "https://github.com/ahmed-gamal-dev/laravel-zatca",
+    "support": {
+        "issues": "https://github.com/ahmed-gamal-dev/laravel-zatca/issues",
+        "source": "https://github.com/ahmed-gamal-dev/laravel-zatca"
+    },
     "require": {
         "php": "^8.2",
         "ext-bcmath": "*",
@@ -45,10 +67,7 @@
     },
     "config": {
         "sort-packages": true,
-        "preferred-install": "dist",
-        "platform": {
-            "php": "8.2.0"
-        }
+        "preferred-install": "dist"
     },
     "minimum-stability": "stable",
     "prefer-stable": true
