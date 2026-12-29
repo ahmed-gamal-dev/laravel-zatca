@@ -33,19 +33,43 @@ final class ZatcaServiceProvider extends ServiceProvider
             $this->commands([InstallUiCommand::class]);
         }
 
+        $gate = trim((string) $this->app['config']->get('zatca.gate', 'manage-zatca-settings'));
+
         if ((bool) $this->app['config']->get('zatca.ui.enabled', false)) {
-            Route::middleware($this->app['config']->get('zatca.ui.middleware', ['web', 'auth']))
+            $middleware = $this->withGateMiddleware(
+                (array) $this->app['config']->get('zatca.ui.middleware', ['web', 'auth']),
+                $gate
+            );
+            Route::middleware($middleware)
                 ->prefix((string) $this->app['config']->get('zatca.ui.prefix', 'zatca'))
                 ->name('zatca.ui.')
                 ->group(__DIR__.'/../routes/web.php');
         }
 
         if ((bool) $this->app['config']->get('zatca.api_routes.enabled', false)) {
-            Route::middleware($this->app['config']->get('zatca.api_routes.middleware', ['api', 'auth:sanctum']))
+            $middleware = $this->withGateMiddleware(
+                (array) $this->app['config']->get('zatca.api_routes.middleware', ['api', 'auth:sanctum']),
+                $gate
+            );
+            Route::middleware($middleware)
                 ->prefix((string) $this->app['config']->get('zatca.api_routes.prefix', 'api/zatca'))
                 ->name('zatca.api.')
                 ->group(__DIR__.'/../routes/api.php');
         }
+    }
+
+    /**
+     * @param  array<int, mixed>  $middleware
+     * @return list<string>
+     */
+    private function withGateMiddleware(array $middleware, string $gate): array
+    {
+        $list = array_values(array_map('strval', $middleware));
+        if ($gate !== '' && ! in_array('can:'.$gate, $list, true)) {
+            $list[] = 'can:'.$gate;
+        }
+
+        return $list;
     }
 
     private function resolveStoragePath($app): string
