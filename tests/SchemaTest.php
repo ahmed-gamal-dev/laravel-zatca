@@ -20,9 +20,9 @@ class SchemaTest extends TestCase
 {
     private const SCHEMA = __DIR__.'/Fixtures/ubl/xsd/maindoc/UBL-Invoice-2.1.xsd';
 
-    private string $certificatePem;
+    private string $certificatePem = '';
 
-    private string $privateKeyPem;
+    private string $privateKeyPem = '';
 
     protected function setUp(): void
     {
