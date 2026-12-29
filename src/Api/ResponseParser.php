@@ -20,6 +20,12 @@ final class ResponseParser
         $reporting = $this->text($body['reportingStatus'] ?? $validation['reportingStatus'] ?? null);
         $clearance = $this->text($body['clearanceStatus'] ?? $validation['clearanceStatus'] ?? null);
         $cleared = $this->text($body['clearedInvoice'] ?? $validation['clearedInvoice'] ?? null);
+        if ($httpStatus === 303) {
+            // ZATCA answers 303 when a document is sent to the endpoint of the
+            // other type: a standard invoice to reporting, or a simplified one
+            // to clearance. It is a caller mistake, not an authority verdict.
+            return new InvoiceResponse(false, false, 'wrong_document_type', 'UNKNOWN', $messages, $httpStatus, 'wrong_document_type', $reporting, $clearance);
+        }
         if (! in_array($httpStatus, [200, 202, 400], true)) {
             return new InvoiceResponse(false, false, 'request_failed', 'UNKNOWN', $messages, $httpStatus, $this->httpCategory($httpStatus), $reporting, $clearance);
         }

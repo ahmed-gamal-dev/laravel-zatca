@@ -33,15 +33,15 @@
         "ext-libxml": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",
-        "illuminate/http": "^12.0",
-        "illuminate/support": "^12.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
         "phpseclib/phpseclib": "^3.0",
         "ramsey/uuid": "^4.7"
     },
     "require-dev": {
         "laravel/pint": "^1.0",
-        "orchestra/testbench": "^10.0",
-        "phpunit/phpunit": "^11.0"
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.0|^12.0"
     },
     "autoload": {
         "psr-4": {

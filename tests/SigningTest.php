@@ -62,7 +62,7 @@ class SigningTest extends TestCase
 
         $tags = Tlv::decode($signed->qr);
         $this->assertSame('Fake Seller & Sons', $tags[1]);
-        $this->assertSame('VAT-FAKE-0001', $tags[2]);
+        $this->assertSame('399999999999993', $tags[2]);
         $this->assertSame('2030-01-01T10:00:00Z', $tags[3]);
         $this->assertSame('207.00', $tags[4]);
         $this->assertSame('27.00', $tags[5]);
