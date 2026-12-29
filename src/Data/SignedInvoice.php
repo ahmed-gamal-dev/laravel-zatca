@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ahmedgamal\Zatca\Data;
 
-final readonly class SignedInvoice
+final readonly class SignedInvoice implements \JsonSerializable
 {
     public function __construct(
         public string $xml,
@@ -22,5 +22,15 @@ final readonly class SignedInvoice
     public function __debugInfo(): array
     {
         return ['xml' => '[REDACTED]', 'hash' => $this->hash, 'qr' => '[REDACTED]', 'stamp' => '[REDACTED]', 'uuid' => $this->uuid];
+    }
+
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
+    }
+
+    public function __serialize(): array
+    {
+        throw new \LogicException('Signed invoices cannot be serialized.');
     }
 }

@@ -13,6 +13,26 @@ final class InvoiceBuilder
 {
     public function __construct(private InvoiceValidator $validator = new InvoiceValidator) {}
 
+    /** Build a credit note (381) from the same normalized values as an invoice. */
+    public function creditNote(InvoiceData $invoice): string
+    {
+        return $this->build($this->asDocumentType($invoice, '381'));
+    }
+
+    /** Build a debit note (383) from the same normalized values as an invoice. */
+    public function debitNote(InvoiceData $invoice): string
+    {
+        return $this->build($this->asDocumentType($invoice, '383'));
+    }
+
+    private function asDocumentType(InvoiceData $invoice, string $typeCode): InvoiceData
+    {
+        $values = $invoice->toArray();
+        $values['invoice']['type_code'] = $typeCode;
+
+        return InvoiceData::fromArray($values);
+    }
+
     public function build(InvoiceData $invoice): string
     {
         $this->validator->validate($invoice);
@@ -47,6 +67,13 @@ final class InvoiceBuilder
         $typeCode->setAttribute('name', (string) $h['type_name']);
         $this->cbc($doc, $root, $cbc, 'DocumentCurrencyCode', $cur);
         $this->cbc($doc, $root, $cbc, 'TaxCurrencyCode', $cur);
+
+        // Billing reference — the original invoice a credit or debit note corrects.
+        if (! $this->isBlank($h['billing_reference'] ?? null)) {
+            $billing = $this->cac($doc, $root, $cac, 'BillingReference');
+            $documentReference = $this->cac($doc, $billing, $cac, 'InvoiceDocumentReference');
+            $this->cbc($doc, $documentReference, $cbc, 'ID', (string) $h['billing_reference']);
+        }
 
         // ICV — this invoice's permanent, sequential chain position.
         $icvRef = $this->cac($doc, $root, $cac, 'AdditionalDocumentReference');
@@ -87,6 +114,12 @@ final class InvoiceBuilder
             $delivery = $this->cac($doc, $root, $cac, 'Delivery');
             $this->cbc($doc, $delivery, $cbc, 'ActualDeliveryDate', (string) $h['supply_date']);
         }
+
+        // Payment means (BR-49): a standard invoice without a code is rejected.
+        // 30 (credit transfer) is the ZATCA default for a B2B tax invoice.
+        $paymentMeans = $this->cac($doc, $root, $cac, 'PaymentMeans');
+        $this->cbc($doc, $paymentMeans, $cbc, 'PaymentMeansCode', (string) ($h['payment_means_code'] ?? '30'));
+
         // Tax total.
         $taxTotal = $this->cac($doc, $root, $cac, 'TaxTotal');
         $this->amountEl($doc, $taxTotal, $cbc, 'TaxAmount', $data['totals']['tax_amount'], $cur);
@@ -202,9 +235,12 @@ final class InvoiceBuilder
             $this->cbc($doc, $scheme, $cbc, 'ID', 'VAT');
         }
 
-        // Legal entity name.
-        $legalEntity = $this->cac($doc, $partyEl, $cac, 'PartyLegalEntity');
-        $this->cbc($doc, $legalEntity, $cbc, 'RegistrationName', (string) ($party['name'] ?? ''));
+        // Legal entity name. Omitted when the party has none, so an anonymous
+        // buyer never produces an empty cbc:RegistrationName element.
+        if (! $this->isBlank($party['name'] ?? null)) {
+            $legalEntity = $this->cac($doc, $partyEl, $cac, 'PartyLegalEntity');
+            $this->cbc($doc, $legalEntity, $cbc, 'RegistrationName', (string) $party['name']);
+        }
     }
 
     /**
@@ -216,7 +252,7 @@ final class InvoiceBuilder
         $this->cbc($doc, $lineEl, $cbc, 'ID', (string) $index);
 
         $qty = $this->cbc($doc, $lineEl, $cbc, 'InvoicedQuantity', (string) ($line['quantity'] ?? '0'));
-        $qty->setAttribute('unitCode', 'PCE');
+        $qty->setAttribute('unitCode', (string) ($line['unit_code'] ?? 'PCE'));
 
         $this->amountEl($doc, $lineEl, $cbc, 'LineExtensionAmount', $line['line_total'] ?? '0.00', $cur);
 

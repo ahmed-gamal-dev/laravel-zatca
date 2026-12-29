@@ -1,278 +1,447 @@
 # Laravel ZATCA
 
-`ahmedgamal/laravel-zatca` extracts invoice XML, hashing, EC signing, TLV/base64 QR and ZATCA HTTP operations into a Laravel package. It takes explicit data and returns values; it has no models, database, routes, jobs, UI or credential storage.
+العربية | [English](README.en.md)
 
-Requires PHP `^8.2` and Laravel `^12.0`, matching the phase 2 source application. The pure TLV reference used a newer application runtime, but its extracted algorithm uses no newer PHP or Laravel features. Package namespace: `Ahmedgamal\Zatca\`.
+حزمة Laravel للمرحلة الثانية من الفوترة الإلكترونية في السعودية (هيئة الزكاة والضريبة والجمارك، فاتورة): تبني ملف XML بصيغة UBL 2.1، وتحسب هاش الفاتورة، وتوقّعه بشهادة وحدة توليد الفاتورة (EGS)، وتولّد رمز QR بصيغة TLV/Base64، وتتعامل مع واجهات فاتورة للتسجيل (CSR، شهادة الالتزام CSID، شهادة الإنتاج CSID)، وفحوصات الالتزام، والمقاصة (Clearance)، والإبلاغ (Reporting).
 
-## Install
+الحزمة بلا حالة: تأخذ قيماً صريحة وتعيد قيماً. لا تحتوي على Models أو Migrations أو Routes أو Jobs أو Queues أو تخزين لبيانات الاعتماد، ولا تضيف أي أمر artisan.
 
-```sh
+- Packagist: https://packagist.org/packages/ahmedgamal/laravel-zatca
+- GitHub: https://github.com/ahmed-gamal-dev/laravel-zatca
+- الرخصة: MIT
+
+## ما تغطيه الحزمة
+
+| المجال | الحالة |
+| --- | --- |
+| رمز QR للمرحلة الأولى (5 حقول TLV بدون توقيع) | نعم، `Qr\QrCode::phase1()` |
+| رمز QR للمرحلة الثانية (حتى 9 حقول) | نعم، مضمّن داخل XML الموقّع |
+| بناء XML بصيغة UBL 2.1 | فاتورة ضريبية (`0100000`) وفاتورة مبسطة (`0200000`) وإشعار دائن (`381`) وإشعار مدين (`383`) |
+| بيانات السداد (BR-49) | تُخرج دائماً، والافتراضي `30` ويمكن تغييرها لكل فاتورة |
+| وحدة القياس لكل بند | نعم، `unit_code` والافتراضي `PCE` |
+| هاش الفاتورة (تحويل BR-KSA-26) | نعم |
+| توقيع XAdES بمفتاح EC من نوع secp256k1 | نعم، داخل `ext:UBLExtensions` |
+| توليد CSR بمفتاح جديد أو بإعادة استخدام المفتاح | نعم، بقالب مختلف لكل بيئة |
+| شهادة الالتزام وشهادة الإنتاج | نعم |
+| فحص فاتورة الالتزام | نعم |
+| المقاصة (للفواتير الضريبية) | نعم |
+| الإبلاغ (للفواتير المبسطة) | نعم |
+| قراءة الردود مع الحفاظ على أكواد ZATCA | نعم |
+
+## ما لا تغطيه الحزمة
+
+هذا القسم مهم قبل التخطيط للتكامل. ما يلي حقائق في الكود وليست تحفظات:
+
+- **ما يمكن أن يعبر عنه الإشعار.** الإشعار يُبنى من القيم نفسها التي تُبنى منها الفاتورة، بمبالغ موجبة و`invoice.billing_reference` يسمّي المستند المصحَّح، وهذه هي الطريقة التي تتوقعها ZATCA. الإشعارات الجزئية، وتصحيح أكثر من فاتورة في إشعار واحد، ومراجع الدفعات المقدمة غير مدعومة.
+- **فئتا الضريبة `Z` و`E`.** المدعوم فقط `S` (النسبة الأساسية) و`O` (خارج النطاق مع `VATEX-SA-OOS` وسبب من المكلف).
+- **عملة غير الريال.** لا تحويل عملات ولا فواتير بعملة أجنبية.
+- **أنواع الفواتير** غير `0100000` و`0200000`: لا علم تصدير، ولا فاتورة طرف ثالث أو توريد اسمي أو ملخصة، ولا فاتورة مُصدرة ذاتياً، ولا مراجع دفعات مقدمة.
+- **الخصومات على مستوى المستند.** الخصم على مستوى البند فقط، ويُجمع في `discount_amount`.
+- **رسم صورة QR أو PDF أو تصميم الفاتورة.** الحزمة تعيد حمولة QR بصيغة Base64.
+- **التخزين وسلامة السلسلة.** لا Models ولا Migrations ولا تخصيص للعدّاد التسلسلي (ICV) ولا أقفال. التطبيق المضيف هو المسؤول عن تخصيص العدّاد وهاش الفاتورة السابقة بشكل ذري، وعن تخزين بايتات XML الموقّع كما هي.
+- **تخزين بيانات الاعتماد وتشفيرها وتدويرها وأتمتة OTP.**
+- **إعادة المحاولة والطوابير والتسويات.** انتهاء المهلة يعني نتيجة إرسال غير محسومة، والتطبيق المضيف هو من يحسمها.
+- **Schematron وSDK الخاصان بـ ZATCA.** خط التكامل يتحقق من المستندات الموقعة على مخطط UBL 2.1 الرسمي ويفحص القواعد التي يمكن فحصها محلياً، لكن Schematron وSDK الخاصين بـ ZATCA لا يعملان هنا، ولم يُرسل شيء إلى بيئة ZATCA حقيقية. تبقى Sandbox أول اختبار فعلي.
+
+## المتطلبات
+
+- PHP `^8.2`
+- Laravel 12 أو 13 (`illuminate/http` و`illuminate/support` بإصدار `^12.0|^13.0`)
+- الإضافات: `bcmath` و`dom` و`libxml` و`json` و`mbstring` و`openssl` (مع دعم secp256k1)
+
+### Laravel 13
+
+قيود `main` تقبل `^12.0|^13.0`. الإصدار المنشور (`v1.0.1`) ما زال يطلب `^12.0`، وعلى تطبيق Laravel 13 يرفض Composer تثبيته لأن `laravel/framework` يستبدل هذين المكوّنين بإصداره. إن كنت تثبّت قبل الإصدار التالي، فثبّت من المستودع مباشرة:
+
+```bash
+git clone https://github.com/ahmed-gamal-dev/laravel-zatca.git packages/laravel-zatca
+composer config repositories.zatca path packages/laravel-zatca
+composer require ahmedgamal/laravel-zatca:@dev
+```
+
+## التثبيت
+
+```bash
 composer require ahmedgamal/laravel-zatca
 php artisan vendor:publish --tag=zatca-config
 ```
 
-Laravel discovers `Ahmedgamal\Zatca\ZatcaServiceProvider`. Inject `Api\ZatcaClient` for configured HTTP operations; inject the XML/CSR/signing classes directly for local operations. Source applications are read-only references and were not installed into or modified for this extraction.
+هذا هو أمر artisan الوحيد في الحزمة. لا توجد Migrations تُنشر ولا وسوم أخرى.
 
-To run the complete fake-data example and package tests from this checkout:
+الإصدار `v1.0.1` على Packagist يشير إلى آخر Commit في `main`، لذلك `composer require` يثبّت الكود الحالي في المستودع. لا تحتاج إلى إضافة VCS repository إلا إذا كنت على Laravel 13 كما في الأعلى.
 
-```sh
-composer install
-php examples/demo.php
-composer test
-composer format:check
+Laravel يكتشف `Ahmedgamal\Zatca\ZatcaServiceProvider` تلقائياً. الحاوية تربط `ZatcaConfig` و`Api\ZatcaClient`. أما أصناف XML وQR وCSR والتوقيع فهي كائنات عادية تنشئها بنفسك.
+
+## الإعداد
+
+كل القيم تأتي من `config/zatca.php`، وهو الملف الوحيد الذي يقرأ متغيرات البيئة، لذلك يعمل تخزين الإعدادات مؤقتاً (config cache) بشكل طبيعي.
+
+| مفتاح الإعداد | متغير البيئة | الافتراضي | الغرض |
+| --- | --- | --- | --- |
+| `api_enabled` | `ZATCA_API_ENABLED` | `false` | المفتاح الرئيسي لنداءات HTTP. يجب أن تكون القيمة `true` حرفياً، والفحص صارم فالقيمة `1` لا تعمل. العمليات المحلية (XML، QR، CSR، التوقيع) لا تحتاجه. |
+| `production_enabled` | `ZATCA_PRODUCTION_ENABLED` | `false` | مفتاح ثانٍ، مطلوب فقط عندما تكون `environment` هي `production`. |
+| `environment` | `ZATCA_ENV` | `sandbox` | `sandbox` أو `simulation` أو `production`. أي قيمة أخرى ترمي استثناءً. |
+| `http_timeout` | `ZATCA_HTTP_TIMEOUT` | `30` | مهلة الرد بالثواني، من 1 إلى 300. |
+| `connect_timeout` | `ZATCA_CONNECT_TIMEOUT` | `10` | مهلة الاتصال بالثواني، من 1 إلى 300. |
+| `environments.sandbox.base_url` | `ZATCA_SANDBOX_BASE_URL` | فارغ | جذر الواجهة مع بادئة البيئة. |
+| `environments.simulation.base_url` | `ZATCA_SIMULATION_BASE_URL` | فارغ | نفسه لبيئة simulation. |
+| `environments.production.base_url` | `ZATCA_PRODUCTION_BASE_URL` | فارغ | نفسه لبيئة الإنتاج. |
+| `paths.compliance_csid` | `ZATCA_COMPLIANCE_CSID_PATH` | `/compliance` | إصدار شهادة الالتزام. |
+| `paths.compliance_invoices` | `ZATCA_COMPLIANCE_INVOICES_PATH` | `/compliance/invoices` | فحص فاتورة الالتزام. |
+| `paths.production_csid` | `ZATCA_PRODUCTION_CSID_PATH` | `/production/csids` | تحويل شهادة الالتزام إلى شهادة إنتاج. |
+| `paths.reporting` | `ZATCA_REPORTING_PATH` | `/invoices/reporting/single` | الإبلاغ عن الفاتورة المبسطة. |
+| `paths.clearance` | `ZATCA_CLEARANCE_PATH` | `/invoices/clearance/single` | مقاصة الفاتورة الضريبية. |
+
+مثال `.env` لاختبار في Sandbox:
+
+```dotenv
+ZATCA_API_ENABLED=true
+ZATCA_ENV=sandbox
+ZATCA_SANDBOX_BASE_URL=https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal
 ```
 
-The [demo](examples/demo.php) exercises every supported operational public API, result accessor and DTO constructor. It generates disposable keys/certificates in memory and fakes every HTTP request. It prints outcomes only. It is a checkout example using development dependencies; it never submits an invoice to ZATCA. The snippets below use its variable names and can also run in a bootstrapped Laravel application.
+الروابط الفارغة، والبيئة غير المعروفة، وبيانات الاعتماد داخل الرابط، والرابط غير HTTPS، والمسار النسبي غير المبدوء بـ `/`، كلها ترمي `InvalidArgumentException` قبل أي طلب. لا توجد إعادة محاولة تلقائية ولا تتبع تحويلات، فـ `allow_redirects` معطّلة حتى لا تتبع بيانات الاعتماد أي تحويل.
 
-## Configuration
+## البيئات
 
-All API calls default to disabled. Base URLs deliberately have no supplied default; obtain the current origin for your selected environment from the Fatoora portal. No origin or credential is hardcoded in service classes. Only `config/zatca.php` reads environment variables, so Laravel configuration caching works normally.
+| البيئة | جذر الواجهة | الوصف |
+| --- | --- | --- |
+| Sandbox | `https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal` | بيئة اختبار مفتوحة. أي رقم ضريبي مطابق للصيغة يعمل. فحوصات الالتزام غير مطلوبة، فيمكن طلب شهادة الإنتاج مباشرة بعد شهادة الالتزام. |
+| Simulation | `https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation` | بيانات مكلف حقيقية، وبيئة ما قبل الإنتاج عند ZATCA. فحوصات الالتزام مطلوبة قبل شهادة الإنتاج. |
+| Production | `https://gw-fatoora.zatca.gov.sa/e-invoicing/core` | الفواتير الحقيقية. المقاصة والإبلاغ هنا ملزمان نظاماً. |
 
-| Config key | Environment variable | Default | Required | Purpose |
-| --- | --- | --- | --- | --- |
-| `api_enabled` | `ZATCA_API_ENABLED` | `false` | Must be `true` for HTTP | Master API gate. Local XML/QR/CSR/signing do not need it. |
-| `production_enabled` | `ZATCA_PRODUCTION_ENABLED` | `false` | `true` for production HTTP | Additional explicit gate for the production environment. |
-| `environment` | `ZATCA_ENV` | `sandbox` | Yes for HTTP | Exactly `sandbox`, `simulation` or `production`. |
-| `http_timeout` | `ZATCA_HTTP_TIMEOUT` | `30` | No | Response timeout, integer seconds 1–300. |
-| `connect_timeout` | `ZATCA_CONNECT_TIMEOUT` | `10` | No | Connection timeout, integer seconds 1–300. |
-| `environments.sandbox.base_url` | `ZATCA_SANDBOX_BASE_URL` | Empty | If sandbox HTTP is enabled | HTTPS API root for sandbox, including the portal path prefix. |
-| `environments.simulation.base_url` | `ZATCA_SIMULATION_BASE_URL` | Empty | If simulation HTTP is enabled | HTTPS API root for simulation. |
-| `environments.production.base_url` | `ZATCA_PRODUCTION_BASE_URL` | Empty | If production HTTP is enabled | HTTPS API root for production. |
-| `paths.compliance_csid` | `ZATCA_COMPLIANCE_CSID_PATH` | `/compliance` | Yes for issuance | Relative compliance certificate issuance path. |
-| `paths.compliance_invoices` | `ZATCA_COMPLIANCE_INVOICES_PATH` | `/compliance/invoices` | Yes for compliance checks | Relative compliance invoice validation path. |
-| `paths.production_csid` | `ZATCA_PRODUCTION_CSID_PATH` | `/production/csids` | Yes for exchange | Relative production certificate exchange path. |
-| `paths.reporting` | `ZATCA_REPORTING_PATH` | `/invoices/reporting/single` | Yes for reporting | Relative invoice reporting path. |
-| `paths.clearance` | `ZATCA_CLEARANCE_PATH` | `/invoices/clearance/single` | Yes for clearance | Relative invoice clearance path. |
+جذر الواجهة يجب أن يتضمن بادئة البيئة، لأن الحزمة تضيف المسار النسبي فقط. استخدام `https://gw-fatoora.zatca.gov.sa` وحده يعطي 404.
 
-Blank URLs, unknown environments, credentials embedded in URLs and invalid paths raise `InvalidArgumentException` before HTTP. There are no automatic POST retries or redirects. A timeout is an uncertain submission outcome; the consumer must reconcile it rather than blindly create another invoice.
+بيانات الاعتماد لكل بيئة على حدة. شهادة Sandbox لا تعمل في simulation، وشهادة الالتزام لا تعمل على المقاصة أو الإبلاغ.
 
-Configuration can also be supplied explicitly, useful for independent clients:
+## التسجيل (Onboarding)
 
-```php
-use Ahmedgamal\Zatca\ZatcaConfig;
-use Ahmedgamal\Zatca\Api\ZatcaClient;
+المسار واحد في كل بيئة مع قالب وفحوصات مختلفة.
 
-$settings = config('zatca');
-$settings['api_enabled'] = true;
-$settings['environments']['sandbox']['base_url'] = 'https://zatca.example.test/api'; // Fake origin.
-$config = new ZatcaConfig($settings);
-$config->environment();        // sandbox
-$config->endpoint('reporting');
-$config->timeout();
-$config->connectTimeout();
-$client = new ZatcaClient($config);
-```
-
-## Phase 1 and phase 2
-
-Phase 1 QR carries five fields: seller, VAT identifier, UTC issue timestamp, gross total and VAT total. Generating that payload requires no signing key or API call.
-
-Phase 2 adds structured XML, invoice hash, signature and onboarding/API integration. Standard invoices use clearance; simplified invoices use reporting. Clearance returns the authority's invoice XML, which should be retained by the consumer. A locally signed standard invoice or a compliance check is not an authority-cleared invoice. See the official [technical guideline](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/E-invoicing-Detailed-Technical-Guideline.pdf) and [security standards](https://zatca.gov.sa/en/E-Invoicing/SystemsDevelopers/Pages/Security-Requirements.aspx).
-
-The standalone phase 2 QR composer mirrors the source signer's wire representation: tags 6 and 7 contain base64 **text** for the invoice hash and stamp, while tag 8 contains raw DER public-key bytes. Tag 9 contains raw certificate-signature bytes for simplified invoices. Omit tag 9 for standard invoices. It packages supplied bytes; it does not authenticate a certificate or prove a signature is valid.
-
-```php
-use Ahmedgamal\Zatca\Qr\QrCode;
-use Ahmedgamal\Zatca\Qr\Tlv;
-
-$phase1 = QrCode::phase1('Fake Seller', 'VAT-FAKE-0001', '2030-01-01T10:00:00Z', '207.00', '27.00');
-$tags = Tlv::decode($phase1);
-assert(Tlv::encode($tags) === $phase1);
-
-// $signed is generated by the signing example below.
-$phase2Tags = Tlv::decode($signed->qr);
-$phase2 = QrCode::phase2(
-    'Fake Seller & Sons', 'VAT-FAKE-0001', '2030-01-01T10:00:00Z',
-    '207.00', '27.00', $signed->hash, $signed->stamp,
-    $phase2Tags[8], $phase2Tags[9] ?? null,
-);
-```
-
-TLV uses one-byte lengths counting UTF-8 bytes, not characters. Values over 255 bytes, invalid base64, duplicate/out-of-order tags and truncated payloads are rejected. Money uses nonnegative decimal strings with at most two decimal places. QR APIs do not render a PNG/SVG or validate taxpayer IDs/date semantics; the consumer owns those checks.
-
-## Invoice DTO, UUID and previous hash
-
-Use explicit normalized sections. Amounts, quantities and rates are decimal strings with at most two decimals and at most 12 integer digits. The supported source contract is SAR ordinary invoices (`388`), explicit standard (`0100000`) or simplified (`0200000`), positive `S` VAT or explicit `O` with zero VAT, `VATEX-SA-OOS` and a taxpayer-supplied reason. The package does not infer exemptions.
-
-```php
-use Ahmedgamal\Zatca\Data\InvoiceData;
-use Ahmedgamal\Zatca\Xml\InvoiceChain;
-use Ahmedgamal\Zatca\Xml\InvoiceUuid;
-use Ahmedgamal\Zatca\Xml\InvoiceValidator;
-use Ahmedgamal\Zatca\Xml\InvoiceBuilder;
-
-// Complete fake payload included in this checkout; production callers supply their own data.
-$values = require __DIR__.'/tests/Fixtures/invoice.php';
-$values['invoice']['uuid'] = InvoiceUuid::generate();
-$values['chain'] = InvoiceChain::first()->toArray();
-$data = InvoiceData::fromArray($values);
-$normalized = $data->toArray();
-(new InvoiceValidator())->validate($data); // Throws on invalid input.
-$xml = (new InvoiceBuilder())->build($data);
-
-// For the following document, load the preceding persisted hash and counter.
-$nextChain = new InvoiceChain(2, $signed->hash);
-$nextValues = $nextChain->toArray();
-```
-
-The first PIH is the documented protocol seed `base64(hex(SHA256("0")))`, exposed as `InvoiceChain::FIRST_PREVIOUS_HASH`; subsequent PIHs are the previous invoice's base64 binary SHA-256 hash. Persist each UUID, counter and PIH once and allocate the chain atomically per EGS stream. Regenerating XML must reuse those values. The package neither queries nor advances a database chain.
-
-`totals.subtotal` is the sum of line net amounts plus line discounts; `totals.discount_amount` is the sum of line discounts. It is not an additional document allowance. Each `line_total` excludes VAT. Header/line/tax-group totals must reconcile. Seller structured address and registration are required; standard buyer name, VAT and address are required. Issue date and time are explicit UTC `Y-m-d` and `H:i:sZ`. To build a simplified invoice, change only the explicit type and supply its appropriate buyer data:
-
-```php
-$simplifiedValues = $values;
-$simplifiedValues['invoice']['type_name'] = '0200000';
-$simplifiedXml = (new InvoiceBuilder())->build(InvoiceData::fromArray($simplifiedValues));
-```
-
-These are local structure/presence/amount checks. They do not run official XSD or Schematron rules and do not validate the legal classification, national-address format or VAT registration of the obvious fake fixtures.
-
-## Hash and signing
-
-```php
-use Ahmedgamal\Zatca\Signing\InvoiceHash;
-use Ahmedgamal\Zatca\Signing\InvoiceSigner;
-
-$hash = (new InvoiceHash())->calculate($xml);
-// $certificatePemOrToken and $privateKeyPem are caller-supplied in-memory material.
-// For a runnable local-only demonstration, create a disposable self-signed pair:
-$testKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'secp256k1']);
-$testCsr = openssl_csr_new(['commonName' => 'Fake Signer'], $testKey, ['digest_alg' => 'sha256']);
-$testCertificate = openssl_csr_sign($testCsr, null, $testKey, 1, ['digest_alg' => 'sha256']);
-openssl_x509_export($testCertificate, $certificatePemOrToken);
-openssl_pkey_export($testKey, $privateKeyPem);
-$signed = (new InvoiceSigner())->sign($xml, $certificatePemOrToken, $privateKeyPem);
-$signed->xml;
-$signed->hash;
-$signed->qr;
-$signed->stamp; // Base64 EC stamp, also QR tag 7.
-$signed->uuid;
-$request = $signed->toRequest();
-```
-
-Only matching EC `secp256k1` certificate/key pairs are accepted. PEM, raw certificate base64 and the source API's wrapped certificate encodings are normalized for signing; HTTP authentication always uses the exact raw issued token. Signing has no need for the CSID API password. The returned result retains no private key or certificate object. DTD/entity input is rejected. Exceptions expose fixed stage identifiers rather than crypto inputs.
-
-The implementation retains the source signing dependency's canonicalization, XAdES layout and digest conventions in narrowly scoped internal classes. Tests independently recompute the final XML invoice digest, verify the EC stamp with OpenSSL, and inspect the embedded certificate and QR. They do **not** certify complete XMLDSig/XAdES, official C14N 1.1 conformance, official SDK validation or authority acceptance. Validate with the current official tooling and an authorized test environment before production integration. [Third-party notices](THIRD_PARTY_NOTICES.md) describe the preserved MIT code and dependency isolation.
-
-## Onboarding: OTP to production CSID
-
-1. Obtain an OTP through the appropriate Fatoora portal for the EGS/environment. This package does not request an OTP or store one.
-2. Generate a CSR and an EC key, or regenerate a CSR using the existing EGS key. Persist the private key securely in the consumer.
-3. Exchange the CSR and OTP for a compliance CSID. Persist the raw token, secret, request ID and certificate securely and separately per environment.
-4. Sign required compliance documents with the compliance certificate and original key; submit them with `complianceInvoice()`. ZATCA can require standard/simplified invoices plus credit/debit-note samples. This package generates ordinary invoices only; the consumer must provide any additional required samples and track actual outcomes.
-5. After those steps succeed, request a production CSID with the compliance request ID and compliance credentials. The production certificate uses the **same original EGS key**. An exchange in sandbox/simulation still produces a test-environment credential, not a production-environment credential.
-6. For real clearance/reporting, use the production certificate to sign and production credentials to authenticate, with the matching environment and explicit production gate. The consumer controls activation/readiness; a configuration flag does not prove onboarding completion.
-
-CSR generation is local and takes no app/company setting:
+**1. طلب توقيع الشهادة (CSR).** القالب يعتمد على البيئة: Sandbox يستخدم `TSTZATCA-Code-Signing`، وsimulation يستخدم `PREZATCA-Code-Signing`، والإنتاج يستخدم `ZATCA-Code-Signing`. و`CsrGenerator` يختار القالب من وسيط البيئة، فمرّر البيئة التي تسجّل فيها.
 
 ```php
 use Ahmedgamal\Zatca\Data\CsrData;
 use Ahmedgamal\Zatca\Onboarding\CsrGenerator;
 
 $csrData = new CsrData(
-    vatNumber: '399999999999993', // Fabricated test identifier, never a real taxpayer.
-    solutionName: 'FakeSolution', version: '0.0-test', serialNumber: 'FAKE-EGS-001',
-    commonName: 'Fake Device', organizationName: 'Fake Seller', organizationalUnitName: 'Fake Branch',
-    countryCode: 'SA', registeredAddress: 'Fake Address', businessCategory: 'Fake Category',
-    standard: true, simplified: true,
+    vatNumber: '311111111111113',        // 15 رقماً، تبدأ وتنتهي بـ 3
+    solutionName: 'MyApp',
+    version: '1.0.0',
+    serialNumber: 'POS-0001',            // رقم الجهاز، فريد لكل وحدة
+    commonName: 'POS-0001',
+    organizationName: 'شركة المثال',
+    organizationalUnitName: 'BR-0001',   // الفرع؛ يجب أن يكون 10 أرقام إذا كان الرقم الحادي عشر من الرقم الضريبي 1
+    countryCode: 'SA',
+    registeredAddress: 'الرياض',
+    businessCategory: 'تجزئة',
+    standard: true,                      // أنواع الفواتير التي سترسلها الوحدة
+    simplified: true,
 );
+
 $csr = (new CsrGenerator())->generate($csrData, 'sandbox');
-$csr->csrPem;
-$csr->privateKeyPem; // Sensitive: hand directly to secure consumer storage.
-$reissued = (new CsrGenerator())->generate($csrData, 'sandbox', $csr->privateKeyPem);
+$csr->csrPem;         // هذا ما يُرسل
+$csr->privateKeyPem;  // هذا يُخزَّن، ولا يمكن استرجاعه لاحقاً
 ```
 
-CSR fields reject multiline/OpenSSL configuration injection. New/reused keys are validated as secp256k1; temporary public CSR configuration is cleaned up. Debug/JSON output redacts CSR material and credentials, and PHP serialization is refused. Explicit accessors still return sensitive bytes to the caller; do not log them.
+الوسيطان `standard` و`simplified` يحددان نوع الفاتورة في CSR (`1100` عند تفعيل الاثنين، و`0100` عند تفعيل المبسطة فقط)، ويحددان أيضاً المستندات التي ستطلبها فحوصات الالتزام.
 
-Each HTTP operation is explicit:
+لإعادة توليد CSR بالمفتاح نفسه، مرّره مرة أخرى: `generate($csrData, 'sandbox', $csr->privateKeyPem)`. شهادة الإنتاج يجب أن تُستخدم بالمفتاح نفسه الذي وُلّد مع CSR، فاحتفظ به.
+
+**2. الرمز لمرة واحدة (OTP).** استخرجه من بوابة فاتورة للوحدة ثم استخدمه فوراً. الحزمة لا تطلب OTP ولا تخزّنه.
+
+**3. شهادة الالتزام.**
 
 ```php
-// All calls in examples/demo.php are Http::fake() responses; use authorized inputs in a real application.
-$compliance = $client->complianceCsid($csr->csrPem, 'FAKE-OTP');
-if (!$compliance->success) {
-    throw new RuntimeException($compliance->reason);
+$compliance = $client->complianceCsid($csr->csrPem, $otp);
+if (! $compliance->success) {
+    // $compliance->reason: invalid_otp أو invalid_csr أو missing_compliance_steps أو request_failed أو invalid_response
 }
-$complianceCredentials = $compliance->credentials();
+$complianceCredentials = $compliance->credentials();  // binarySecurityToken + secret
 $complianceCertificate = $compliance->certificatePem();
-$complianceRequestId = $compliance->requestId();
+$complianceRequestId   = $compliance->requestId();
+```
 
-$complianceSigned = (new InvoiceSigner())->sign($xml, $complianceCertificate, $csr->privateKeyPem);
-$check = $client->complianceInvoice($complianceSigned->toRequest(), $complianceCredentials);
+**4. فحوصات الالتزام (simulation والإنتاج).** وقّع المستندات التي أعلنها CSR وأرسلها. Sandbox يقبل طلب شهادة الإنتاج بدون هذه الخطوة، أما simulation والإنتاج فلا، ويعيدان `missing_compliance_steps` حتى تنجح الفحوصات.
 
-// Call only after the consumer has completed all required compliance steps.
+```php
+$signed = (new InvoiceSigner())->sign($xml, $complianceCertificate, $csr->privateKeyPem);
+$check  = $client->complianceInvoice($signed->toRequest(), $complianceCredentials);
+```
+
+**5. شهادة الإنتاج.**
+
+```php
 $production = $client->productionCsid($complianceRequestId, $complianceCredentials);
 $productionCredentials = $production->credentials();
 $productionCertificate = $production->certificatePem();
 ```
 
-The API client preserves both nested `validationResults` and flat `status/warnings/errors` response vocabularies. HTTP 400 is parsed as a validation verdict rather than disguised as a timeout. CSID success requires usable certificate/secret fields (and a request ID for compliance issuance). `Invalid-CSR` and `Missing-ComplianceSteps` remain distinct onboarding outcomes.
+**6. المقاصة والإبلاغ** ببيانات اعتماد الإنتاج. شهادة الإنتاج توقّع، ورمز الإنتاج يصادق، وهما كائنان مختلفان وكلاهما مطلوب.
 
-For caller-loaded credentials and a caller-loaded signed payload, construct the DTOs directly:
+## بناء الفاتورة
+
+`InvoiceData` يأخذ مصفوفة واحدة فيها ستة أقسام: `seller` و`buyer` و`invoice` و`chain` و`totals` و`lines`.
+
+- المبالغ والكميات والنسب نصوص عشرية بمنزلتين كحد أقصى و12 رقماً صحيحاً كحد أقصى. القيم السالبة مرفوضة.
+- `totals.subtotal` هو مجموع صافي البنود مضافاً إليه خصومات البنود. و`totals.discount_amount` هو مجموع خصومات البنود. ويجب أن تتطابق الإجماليات مع البنود ومجموعات الضريبة حتى القرش.
+- `invoice.issue_date` بصيغة `Y-m-d` و`invoice.issue_time` بصيغة `H:i:sZ`، وكلاهما بتوقيت UTC.
+- `chain.icv` عدّاد صحيح، و`chain.previous_hash` هاش الفاتورة السابقة أو `InvoiceChain::FIRST_PREVIOUS_HASH` للفاتورة الأولى.
+
+### فاتورة ضريبية (B2B)
 
 ```php
-use Ahmedgamal\Zatca\Data\Credentials;
-use Ahmedgamal\Zatca\Data\InvoiceRequest;
+use Ahmedgamal\Zatca\Data\InvoiceData;
+use Ahmedgamal\Zatca\Xml\InvoiceBuilder;
+use Ahmedgamal\Zatca\Xml\InvoiceChain;
+use Ahmedgamal\Zatca\Xml\InvoiceUuid;
 
-$credentials = new Credentials('FAKE-RAW-TOKEN', 'FAKE-SECRET');
-$credentials->rawToken(); // Sensitive exact issued Basic Auth username in real use.
-$credentials->secret();   // Sensitive exact issued Basic Auth password in real use.
-$wire = new InvoiceRequest(base64_encode($signed->xml), $signed->hash, $signed->uuid);
+$values = [
+    'seller' => [
+        'name' => 'شركة المثال للتجارة',
+        'vat_number' => '311111111111113',
+        'registration_number' => '1010123456',   // السجل التجاري، مطلوب عند ZATCA
+        'street_name' => 'طريق الملك فهد',
+        'building_number' => '1234',             // 4 أرقام
+        'additional_number' => '5678',           // 4 أرقام
+        'district' => 'العليا',
+        'city' => 'الرياض',
+        'postal_code' => '12211',                // 5 أرقام
+        'country_code' => 'SA',
+    ],
+    'buyer' => [
+        'name' => 'شركة المشتري',
+        'vat_number' => '300000000000003',       // مطلوب في الفاتورة الضريبية
+        'street_name' => 'طريق الأمير سلطان',
+        'building_number' => '4321',
+        'additional_number' => '8765',
+        'district' => 'الروضة',
+        'city' => 'جدة',
+        'postal_code' => '23434',
+        'country_code' => 'SA',
+    ],
+    'invoice' => [
+        'number' => 'INV-2026-0001',
+        'uuid' => InvoiceUuid::generate(),       // إصدار v4، يُولَّد مرة ويُخزَّن
+        'issue_date' => '2026-12-29',
+        'issue_time' => '18:30:00Z',
+        'supply_date' => '2026-12-29',           // مطلوب في الفاتورة الضريبية
+        'type_code' => '388',
+        'type_name' => '0100000',
+        'currency_code' => 'SAR',
+    ],
+    'chain' => InvoiceChain::first()->toArray(),
+    'totals' => [
+        'subtotal' => '1000.00',
+        'discount_amount' => '0.00',
+        'tax_amount' => '150.00',
+        'total_amount' => '1150.00',
+    ],
+    'lines' => [[
+        'name' => 'خدمة استشارية',
+        'quantity' => '1.00',
+        'unit_price' => '1000.00',
+        'discount_amount' => '0.00',
+        'tax_percentage' => '15.00',
+        'tax_amount' => '150.00',
+        'line_total' => '1000.00',
+        'tax_category' => 'S',
+    ]],
+];
+
+$xml = (new InvoiceBuilder())->build(InvoiceData::fromArray($values));
 ```
 
-Clearance for a standard invoice and reporting for a simplified invoice:
+`InvoiceBuilder::build()` يشغّل المدقق المحلي أولاً ويرمي استثناءً عند وجود تعارض في المدخلات.
+
+### بيانات السداد ووحدة القياس
+
+كل مستند يحمل `cac:PaymentMeans/cbc:PaymentMeansCode`. الافتراضي `30` (تحويل بنكي) وهو الحالة الغالبة في فاتورة B2B، ويمكن ضبط `invoice.payment_means_code` على رمز آخر من قائمة UN/CEFACT 4461 مثل `10` للنقد. فحص BR-49 عند ZATCA يرفض الفاتورة الضريبية بدون هذا العنصر، فليس اختيارياً هنا.
+
+كل بند يحمل `unit_code` والافتراضي `PCE` (قطعة). استخدم رمز UN/ECE المناسب للبند، مثل `HUR` للساعات و`KGM` للكيلوجرام و`MTQ` للمتر المكعب.
+
+### فاتورة ضريبية مبسطة (B2C)
+
+نفس المصفوفة مع ثلاثة تغييرات: `type_name` تصبح `0200000`، و`supply_date` يمكن حذفها، وقسم المشتري يمكن أن يكون فارغاً في حالة عميل نقدي. لكن البناء يُخرج `cac:AccountingCustomerParty` دائماً، فمرّر اسم مشتري لتجنّب عنصر `cbc:RegistrationName` فارغاً.
 
 ```php
-$standardSigned = (new InvoiceSigner())->sign($xml, $productionCertificate, $csr->privateKeyPem);
-$clearance = $client->clearance($standardSigned->toRequest(), $productionCredentials);
+$values['invoice']['type_name'] = '0200000';
+$values['buyer'] = ['name' => 'عميل نقدي', 'country_code' => 'SA'];
+$simplifiedXml = (new InvoiceBuilder())->build(InvoiceData::fromArray($values));
+```
+
+الفاتورة المبسطة تُبلَّغ ولا تُقاص، ويجب أن يحمل رمز QR الحقل التاسع (توقيع الشهادة) وأن يُطبع على الإيصال.
+
+### الإشعارات الدائنة والمدينة
+
+الإشعار بالشكل نفسه مع رمز نوع مختلف ومرجع إلى الفاتورة التي يصححها. ZATCA تتوقع مبالغ موجبة في الإشعار، ورمز النوع هو الذي يحدد الاتجاه.
+
+```php
+$values['invoice']['billing_reference'] = 'INV-2026-0001'; // رقم الفاتورة المصحَّحة
+
+$creditXml = (new InvoiceBuilder())->creditNote(InvoiceData::fromArray($values)); // 381
+$debitXml  = (new InvoiceBuilder())->debitNote(InvoiceData::fromArray($values));  // 383
+```
+
+`billing_reference` مطلوب في الاثنين، والبناء يرمي `BR-KSA-56` بدونه. ونوع الفاتورة ما زال يأتي من `type_name`، فالإشعار الدائن الضريبي يستخدم `0100000` والمبسط يستخدم `0200000`. الإشعارات تُوقَّع وتُقاص أو تُبلَّغ مثل الفواتير تماماً، بـ `InvoiceSigner` ونداءات العميل نفسها.
+
+فحوصات الالتزام عند ZATCA تتطلب فاتورة وإشعار مدين وإشعار دائن لكل نوع فاتورة معلن في CSR، فـ CSR من نوع `1100` يحتاج المستندات الستة. هذه الطرق الثلاث تنتجها.
+
+### قيم السلسلة
+
+```php
+$first = InvoiceChain::first();                  // ICV 1 مع البذرة الموثقة
+$next  = new InvoiceChain(2, $previousHash);     // $previousHash = $signed->hash للفاتورة السابقة
+```
+
+خصّص `icv` و`previous_hash` في معاملة واحدة لكل وحدة، واخزنهما مع UUID قبل الإرسال. وإعادة بناء XML يجب أن تستخدم القيم نفسها.
+
+## التوقيع ورمز QR
+
+```php
+use Ahmedgamal\Zatca\Signing\InvoiceSigner;
+
+$signed = (new InvoiceSigner())->sign($xml, $certificatePemOrToken, $privateKeyPem);
+
+$signed->xml;   // XML موقّع، خزّن هذه البايتات كما هي
+$signed->hash;  // SHA-256 بترميز Base64، وهو PIH للفاتورة التالية
+$signed->qr;    // حمولة TLV بترميز Base64
+$signed->stamp; // توقيع ECDSA بترميز Base64، الحقل السابع في QR
+$signed->uuid;
+
+$request = $signed->toRequest(); // حمولة الإرسال: XML بترميز Base64 والهاش وUUID
+```
+
+- المفتاح يجب أن يكون EC من نوع `secp256k1` ومطابقاً للشهادة. وشهادة الإنتاج تُستخدم بالمفتاح نفسه الذي وُلّد مع CSR.
+- الشهادة يمكن أن تكون PEM أو Base64 خاماً أو صيغة الرمز المغلّف التي تصدرها ZATCA. أما المصادقة فتستخدم الرمز الخام كما صدر، وليس الشهادة المطبَّعة.
+- خزّن XML الموقّع كما أعادته الحزمة بالضبط. إعادة تسلسله أو تنسيقه تغيّر الهاش، وZATCA تعيد حساب الهاش من البايتات المرسلة.
+- الأخطاء تُرمى كـ `DomainException` باسم مرحلة ثابت: `xml` أو `certificate` أو `key_pair` أو `xml_signature` أو `integrity`. ولا تُعاد بيانات التشفير في الرسالة.
+
+رمز QR للمرحلة الأولى، للمستندات غير المربوطة بعد مع ZATCA:
+
+```php
+use Ahmedgamal\Zatca\Qr\QrCode;
+$phase1 = QrCode::phase1('شركة المثال للتجارة', '311111111111113', '2026-12-29T18:30:00Z', '1150.00', '150.00');
+```
+
+قواعد TLV التي تفرضها الحزمة: بايت واحد للوسم وبايت واحد للطول، فالقيمة الأطول من 255 بايت مرفوضة؛ وBase64 قانوني؛ ووسوم تصاعدية فريدة. الحقلان 6 و7 يحملان نص Base64، والحقل 8 يحمل بايتات المفتاح العام بصيغة DER، والحقل 9 يحمل بايتات توقيع الشهادة ويظهر في الفاتورة المبسطة فقط.
+
+## الإرسال
+
+```php
+use Ahmedgamal\Zatca\Api\ZatcaClient;
+
+$client = app(ZatcaClient::class);
+
+// الفاتورة الضريبية: مقاصة قبل وصول الفاتورة إلى العميل
+$clearance = $client->clearance($signed->toRequest(), $productionCredentials);
 if ($clearance->accepted) {
-    $authorityXml = base64_decode($clearance->clearedInvoice, true);
-    // Persist the authority-returned XML in private consumer storage.
+    $clearedXml = base64_decode($clearance->clearedInvoice, true); // XML مختوم من ZATCA، وهذا ما يُسلَّم للمشتري
 }
 
-$simplifiedSigned = (new InvoiceSigner())->sign($simplifiedXml, $productionCertificate, $csr->privateKeyPem);
-$reporting = $client->reporting($simplifiedSigned->toRequest(), $productionCredentials);
-$reporting->received;  // A parseable authority verdict exists.
-$reporting->accepted;  // Affirmative operation outcome, no errors, successful HTTP.
-$reporting->status;    // PASS, WARNING, FAIL or UNKNOWN.
-$reporting->reason;
-$reporting->httpStatus;
-$reporting->errorCategory;
-$reporting->reportingStatus;
-$reporting->clearanceStatus;
-$reporting->messages;  // ValidationMessage[]: severity, category, code, message.
-$reporting->errors();
-$reporting->warnings();
+// الفاتورة المبسطة: إبلاغ خلال 24 ساعة من الإصدار
+$reporting = $client->reporting($signed->toRequest(), $productionCredentials);
+$reporting->accepted;
 ```
 
-`received` does not imply `accepted`; validation PASS alone does not prove reporting or clearance. Errors and negative operation statuses override PASS. Clearance acceptance also requires usable returned invoice XML. A compliance PASS is a compliance check only. All three invoice requests include UUID/hash/base64 XML. Basic Auth is exactly `base64(rawToken:secret)` with no additional token encoding. The request shape follows the official [Developer Portal Manual clearance walkthrough, page 60](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/DEVELOPER-PORTAL-MANUAL.pdf#page=60); its later FAQ still shows an older two-field clearance payload.
+الطلبات تحمل `Authorization: Basic base64(rawToken:secret)` و`Accept-Version: V2` و`Accept-Language: en`، ومع المقاصة ترويسة `Clearance-Status: 1` ومع الإبلاغ `0`. أما فحص فاتورة الالتزام فيرسل `Accept-Version: v2` فقط. والجسم يحمل `invoiceHash` و`uuid` و`invoice` بترميز Base64.
 
-## Mapped errors
+## قراءة الردود
 
-| Authority/transport condition | Package result | Meaning |
+`InvoiceResponse` يفصل ثلاثة أشياء: `received` (وصل حكم قابل للقراءة)، و`accepted` (نجحت العملية)، و`status` (`PASS` أو `WARNING` أو `FAIL` أو `UNKNOWN`).
+
+| الحالة | `reason` | المعنى |
 | --- | --- | --- |
-| HTTP `401` | `auth_failed` | Authentication rejected. |
-| HTTP `403` | `forbidden` | Credential/operation not permitted. |
-| HTTP `406` | `invalid_version_header` | Requested API version not accepted. |
-| HTTP `409` | `conflict` | Conflict; reconcile before another submission. |
-| HTTP `429` | `rate_limited` | Rate limited; no automatic retry. |
-| HTTP `5xx` | `server_error` | Authority/server failure. |
-| Connection exception | `network_timeout` on invoice response | No authoritative invoice verdict. CSID result uses `request_failed`. |
-| Other HTTP status or unusable invoice response | `unknown_response` | No accepted invoice can be inferred. |
-| HTTP `400` plus validation errors | `received=true`, `accepted=false`, `FAIL` | Validation rejected; messages retain returned codes. |
-| CSID `Invalid-CSR` | `invalid_csr` | CSR rejected. |
-| CSID `Missing-ComplianceSteps` | `missing_compliance_steps` | Required compliance steps incomplete. |
-| Empty OTP before request | `invalid_otp` | No HTTP request; not a remote OTP diagnosis. |
-| Unusable successful CSID body | `invalid_response` | Certificate/token/secret/request ID validation failed. |
-| Other CSID rejection/connection failure | `request_failed` | Preserve HTTP status if received; no success fabricated. |
+| HTTP 401 | `auth_failed` | الرمز أو السر مرفوض، أو بيانات اعتماد من بيئة أخرى. |
+| HTTP 403 | `forbidden` | بيانات الاعتماد صحيحة لكن العملية غير مسموحة. |
+| HTTP 406 | `invalid_version_header` | `Accept-Version` ناقص أو خاطئ. |
+| HTTP 409 | `conflict` | تعارض، راجع الحالة قبل إعادة الإرسال. |
+| HTTP 429 | `rate_limited` | تجاوز حد الطلبات، ولا إعادة محاولة تلقائية. |
+| HTTP 5xx | `server_error` | خلل من جهة ZATCA. |
+| خطأ اتصال | `request_failed` مع `errorCategory = network_timeout` | لا حكم. الفاتورة قد تكون سُجلت أو لم تُسجل. |
+| HTTP 303 | `wrong_document_type` | المسار غير مناسب لنوع المستند: فاتورة ضريبية أُرسلت للإبلاغ، أو مبسطة أُرسلت للمقاصة. |
+| HTTP 400 مع أخطاء تحقق | `received = true` و`accepted = false` و`FAIL` | رُفضت في التحقق. الأكواد في `messages`. |
+| جسم غير صالح | `unknown_response` | لا يمكن استنتاج قبول. |
 
-ZATCA validation codes such as `BR-KSA-37`, `Missing-QR-Code`, `Seller-Name` and `Invalid-UUID` are **preserved**, not translated into an invented exhaustive dictionary. Read each `ValidationMessage`'s `code`, `category`, `severity` and `message`. Unknown codes remain visible. Config/input errors throw before HTTP. Sensitive values echoed in invoice error fields are redacted.
+أكواد التحقق تبقى كما ترسلها ZATCA (`BR-KSA-37` و`Missing-QR-Code` و`Invalid-UUID` وغيرها). اقرأ `code` و`category` و`severity` و`message` في كل `ValidationMessage`. لا شيء يُترجم إلى قاموس مخترع، والأكواد غير المعروفة تبقى ظاهرة.
 
-## Verification and limits
+نجاح فحص الالتزام هو فحص التزام وليس قبولاً. المقاصة تحتاج `clearanceStatus = CLEARED` وXML مختوماً صالحاً. والإبلاغ يحتاج `reportingStatus = REPORTED`. نجاح التحقق وحده لا يكفي، والمحلل يفرض ذلك.
 
-Test environment: Ubuntu; PHP 8.3.37 and 8.4.28; Laravel 12.77.0; Orchestra Testbench 10.14.0; PHPUnit 11.5.58; phpseclib 3.0.59. PHP 8.2 compatibility is declared and dependencies resolve against Composer platform 8.2.0, but an actual PHP 8.2 runtime was not available for this run. The final suite passed **165 tests and 533 assertions** on each tested PHP runtime. Pint and strict Composer validation passed, and Composer audit reported no advisories. See [BUILD_REPORT.md](BUILD_REPORT.md) for extraction provenance and check details.
+## حل المشكلات
 
-Required extensions: BCMath, DOM, JSON, libxml, mbstring and OpenSSL (with secp256k1 support), plus PHP's normal hash, date, random and Ctype facilities and Laravel's own runtime requirements. cURL is recommended for HTTP; Guzzle may use another supported transport. No shell executable or ZATCA command-line SDK is required by the package.
+**401 في أول نداء.** افحص ثلاثة أشياء: أن الرمز هو `binarySecurityToken` كما صدر (ولا يحتوي نقطتين)، وأن السر يخص هذا الرمز، وأن جذر الواجهة يطابق البيئة التي صدرت فيها الشهادة.
 
-All HTTP tests use `Http::fake()` and `Http::preventStrayRequests()`. Fixtures reproduce source payload **shapes** using obvious fake values, not live invoices. Keys/certificates used by tests are generated in memory for the test run; none are committed. No source app was booted, migrated, seeded, deployed or sent an HTTP request during verification.
+**404 في كل نداء.** جذر الواجهة ينقصه بادئة البيئة. استخدم الجذور الكاملة في جدول البيئات.
 
-The package does not provide invoice/accounting models, authorization, persistence, atomic counters/hash-chain locks, credential encryption/storage/rotation, automated readiness checklists, OTP portal automation, legal/tax classification, full national-address or VAT validation, E/Z categories, foreign-currency conversion, credit/debit-note XML, QR images, PDF generation, queues, retry/reconciliation workflows, official SDK/XSD/Schematron validation, or a guarantee of ZATCA acceptance. Internal classes marked `@internal` are implementation details, not a stable public API.
+**406 `invalid_version_header`.** ترويسة `Accept-Version` لم تصل إلى ZATCA. لا تحذف الترويسات في Proxy أو عميل HTTP مخصص.
+
+**BR-49 في فاتورة ضريبية.** البناء يُخرج `cbc:PaymentMeansCode` دائماً، فوصول BR-49 من ZATCA يعني أن XML عُدّل بعد `build()` أو أن المستند بُني يدوياً. وقّع ما يعيده البناء.
+
+**BR-KSA-15 في فاتورة ضريبية.** `supply_date` مطلوب والبناء يرمي قبل التوقيع، فوصول BR-KSA-15 من بعيد يعني أن التاريخ أُزيل بعد البناء.
+
+**BR-KSA-37 وBR-KSA-64 وBR-KSA-66 وBR-KSA-67.** أصبحت تُرفض محلياً مع اسم القاعدة في الرسالة: رقم المبنى 4 أرقام، والرقم الإضافي 4 أرقام، والرمز البريدي للبائع 5 أرقام، وللمشتري 5 أرقام إذا كانت الدولة `SA`.
+
+**BR-KSA-40 وBR-KSA-44 وBR-KSA-14.** محلية أيضاً: الرقم الضريبي 15 رقماً يبدأ وينتهي بـ `3`، وأرقام الهوية بحروف وأرقام فقط.
+
+**`ZATCA invoice signing failed [certificate]`.** الشهادة المخزنة ليست شهادة: رمز مقتطع، أو PEM بترويسات خاطئة، أو سر أُلصق مكان الرمز. الحزمة تقبل PEM وBase64 الخام وصيغة الرمز المغلّف، ولا تقبل غيرها.
+
+**`ZATCA invoice signing failed [key_pair]`.** المفتاح ليس `secp256k1` أو لا يخص الشهادة. شهادة الإنتاج تُستخدم بمفتاح CSR لا بمفتاح جديد.
+
+**`ZATCA invoice signing failed [integrity]`.** تغيّر XML بين حساب الهاش والتوقيع، وغالباً لأن النص عُدّل بعد رجوع `sign()`. أي تعديل، بما فيه إضافة بيانات السداد، يجب أن يحدث قبل التوقيع.
+
+**مشاكل QR.** الحقلان 6 و7 نص Base64، والحقل 8 بايتات DER خام، والحقل 9 لا يظهر إلا في الفاتورة المبسطة. أي قارئ يتوقع 32 بايت خاماً في الحقل السادس سيعرض رموزاً غير مفهومة، وهذه صيغة التبادل التي تستخدمها تطبيقات ZATCA وليست خطأً. وإذا رمت `Tlv` استثناءً بسبب قيمة أطول من 255 بايت، فاسم البائع أو أحد المبالغ أطول من أن يسعه حقل طول من بايت واحد.
+
+**UUID مكرر أو ICV مكرر.** ZATCA ترفض UUID معاداً أو عدّاداً معاداً في السلسلة. ولّد UUID مرة واحدة، وخصّص ICV مرة واحدة، واخزنهما قبل الإرسال، ولا تعيد توليدهما عند إعادة المحاولة.
+
+**فاتورة مرفوضة بكود لا تعرفه.** احفظ الكود والرسالة، فهما نص ZATCA نفسه. `messages` القائمة الكاملة، و`errors()` و`warnings()` عرض مُصفّى منها.
+
+**الساعة والمنطقة الزمنية.** `issue_time` يجب أن تكون UTC وبحرف `Z`، ووقت QR يُبنى من `issue_date` و`issue_time`، فسيرفر بمنطقة زمنية خاطئة ينتج وقتاً لا يطابق الفاتورة. اضبط منطقة التطبيق وحوّل إلى UTC صراحةً.
+
+**`ZATCA API is disabled` مع أن المتغير مضبوط.** الفحص صارم: `ZATCA_API_ENABLED` يجب أن تكون `true`، وليس `1` ولا `"yes"`.
+
+**CSR مرفوض بسبب الوحدة التنظيمية.** إذا كان الرقم الحادي عشر من الرقم الضريبي `1`، فـ ZATCA تتوقع رقم فرع من 10 أرقام. استخدم أرقاماً لا اسم فرع.
+
+**انتهاء المهلة في المقاصة.** لا تعد الإرسال بـ UUID جديد. استعلم عن الحالة أو أعد إرسال المستند الموقّع نفسه، لأن المستند الثاني فاتورة ثانية.
+
+## الاختبارات
+
+الاختبارات تعطّل كل نداء HTTP بـ `Http::fake()` و`Http::preventStrayRequests()`، وتعيد حساب هاش الفاتورة بشكل مستقل، وتتحقق من توقيع EC بـ OpenSSL، وتفحص الشهادة ورمز QR المضمّنين. المفاتيح والشهادات تُولَّد في الذاكرة ولا تُحفظ في المستودع.
+
+`SchemaTest` يتحقق من الفاتورة الضريبية والمبسطة والإشعارين الموقّعين على مخطط UBL 2.1 الرسمي. المخطط غير محفوظ في المستودع: خط التكامل ينزّله إلى `tests/Fixtures/ubl` قبل تشغيل الاختبارات، ويتخطاه الاختبار عند غيابه. و`KsaRulesTest` يغطي القواعد التي تُفحص محلياً (BR-49 وBR-KSA-15 وBR-KSA-56 وBR-KSA-14 وBR-KSA-37/40/44/63/64/65/66/67) وتحويل 303 وإخفاء بيانات المستند الموقّع.
+
+خط التكامل يعمل على PHP 8.2 و8.3 و8.4، وعلى مهمة منفصلة لـ Laravel 13. ولا يزال Schematron وSDK الخاصان بـ ZATCA غير مشغّلين، ولم يُرسل شيء إلى بيئة ZATCA حقيقية.
+
+```bash
+composer install
+composer test
+composer format:check
+php examples/demo.php
+```
+
+## مسؤولياتك أنت كمكامل
+
+- التصنيف الضريبي وفئة الضريبة وأسباب الإعفاء وصحة الفاتورة نظاماً.
+- ترقيم الفواتير وتخصيص ICV وسلسلة الهاش والأقفال حولها.
+- تخزين بيانات الاعتماد وتشفيرها وتدويرها والتحكم في الوصول إليها.
+- اختيار المقاصة أو الإبلاغ لكل مستند، ونافذة الإبلاغ (24 ساعة).
+- إعادة المحاولة والتسوية بعد رد غير محسوم.
+- طباعة رمز QR على الفاتورة المبسطة.
+
+## المؤلف
+
+أحمد جمال
+
+- GitHub: https://github.com/ahmed-gamal-dev
+- LinkedIn: https://www.linkedin.com/in/wzcoder/
+- Packagist: https://packagist.org/packages/ahmedgamal/laravel-zatca
+
+## مراجع
+
+- بوابة الفوترة الإلكترونية: https://zatca.gov.sa/ar/E-Invoicing
+- معيار تنفيذ XML (ربط UBL والقواعد): https://zatca.gov.sa/ar/E-Invoicing/SystemsDevelopers/Documents/20220624_ZATCA_Electronic_Invoice_XML_Implementation_Standard_vF.pdf
+- معايير تنفيذ الخصائص الأمنية (QR والهاش والختم): https://zatca.gov.sa/ar/E-Invoicing/SystemsDevelopers/Documents/20220624_ZATCA_Electronic_Invoice_Security_Features_Implementation_Standards.pdf
+- دليل بوابة المطورين (مسار الواجهات): https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/DEVELOPER-PORTAL-MANUAL.pdf
+
+## الرخصة
+
+MIT. إشعارات الأطراف الثالثة للمساعدات المأخوذة في التوقيع موجودة في [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -25,14 +25,15 @@ final class InvoiceValidator
             }
         }
         $h = $data['invoice'];
+        $this->validateIdentifiers($data);
         foreach (['number', 'uuid', 'issue_date', 'issue_time', 'type_code', 'type_name', 'currency_code'] as $field) {
             $this->required($h[$field] ?? null, 'invoice.'.$field);
         }
         if (! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD', $h['uuid'])) {
             throw new DomainException('Supply a stable UUID v4.');
         }
-        if ($h['type_code'] !== '388' || ! in_array($h['type_name'], ['0100000', '0200000'], true)) {
-            throw new DomainException('Only explicit standard and simplified ordinary invoices are supported.');
+        if (! in_array($h['type_code'], ['388', '381', '383'], true) || ! in_array($h['type_name'], ['0100000', '0200000'], true)) {
+            throw new DomainException('Only standard and simplified ordinary invoices, credit notes and debit notes are supported.');
         }
         if ($h['currency_code'] !== 'SAR') {
             throw new DomainException('Non-SAR invoices require explicit SAR conversion, which is not supported.');
@@ -46,6 +47,15 @@ final class InvoiceValidator
             if (! $supply || $supply->format('Y-m-d') !== $h['supply_date']) {
                 throw new DomainException('Supply date must be valid Y-m-d.');
             }
+        }
+        if ($h['type_name'] === '0100000' && ($h['supply_date'] ?? null) === null) {
+            throw new DomainException('BR-KSA-15: a standard tax invoice requires invoice.supply_date.');
+        }
+        if (in_array($h['type_code'], ['381', '383'], true) && trim((string) ($h['billing_reference'] ?? '')) === '') {
+            throw new DomainException('BR-KSA-56: a credit or debit note requires invoice.billing_reference.');
+        }
+        if (isset($h['payment_means_code']) && (! is_string($h['payment_means_code']) || ! preg_match('/^\d{1,2}$/D', $h['payment_means_code']))) {
+            throw new InvalidArgumentException('BR-CL-16: invoice.payment_means_code must be a UNCL4461 code such as 10 or 30.');
         }
         if ($h['type_name'] === '0100000') {
             foreach (['name', 'vat_number', 'street_name', 'building_number', 'district', 'city', 'postal_code', 'country_code'] as $field) {
@@ -76,6 +86,9 @@ final class InvoiceValidator
             }
             foreach (['quantity', 'unit_price', 'discount_amount', 'tax_percentage', 'tax_amount', 'line_total'] as $key) {
                 Decimal::amount($line[$key] ?? null);
+            }
+            if (isset($line['unit_code']) && (! is_string($line['unit_code']) || ! preg_match('/^[A-Z0-9]{2,3}$/D', $line['unit_code']))) {
+                throw new InvalidArgumentException('line.unit_code must be a UN/ECE unit code such as PCE, KGM or HUR.');
             }
             if (bccomp($line['quantity'], '0', 2) <= 0) {
                 throw new DomainException('Invoice quantities must be positive.');
@@ -125,6 +138,49 @@ final class InvoiceValidator
         if ($net !== $headerNet || $tax !== Decimal::cents($totals['tax_amount']) || $net + $tax !== Decimal::cents($totals['total_amount'])) {
             throw new DomainException('Stored line amounts do not reconcile with invoice totals.');
         }
+    }
+
+    /** Local format checks for identifiers and Saudi address fields. */
+    private function validateIdentifiers(array $data): void
+    {
+        $seller = $data['seller'];
+        $buyer = $data['buyer'];
+
+        $this->format($seller['vat_number'] ?? null, '/^3\d{13}3$/D', 'seller.vat_number', 'BR-KSA-40: a VAT registration number is 15 digits starting and ending with 3.');
+        $this->format($seller['building_number'] ?? null, '/^\d{4}$/D', 'seller.building_number', 'BR-KSA-37: the seller building number must be 4 digits.');
+        $this->format($seller['postal_code'] ?? null, '/^\d{5}$/D', 'seller.postal_code', 'BR-KSA-66: the seller postal code must be 5 digits.');
+        if (! $this->blank($seller['additional_number'] ?? null)) {
+            $this->format($seller['additional_number'], '/^\d{4}$/D', 'seller.additional_number', 'BR-KSA-64: the seller additional number must be 4 digits.');
+        }
+        if (! $this->blank($buyer['vat_number'] ?? null)) {
+            $this->format($buyer['vat_number'], '/^3\d{13}3$/D', 'buyer.vat_number', 'BR-KSA-44: a buyer VAT registration number is 15 digits starting and ending with 3.');
+        }
+        if (($buyer['country_code'] ?? null) === 'SA') {
+            $this->format($buyer['building_number'] ?? null, '/^\d{4}$/D', 'buyer.building_number', 'BR-KSA-63: a Saudi buyer building number must be 4 digits.');
+            $this->format($buyer['postal_code'] ?? null, '/^\d{5}$/D', 'buyer.postal_code', 'BR-KSA-67: a Saudi buyer postal code must be 5 digits.');
+        }
+        if (! $this->blank($buyer['additional_number'] ?? null)) {
+            $this->format($buyer['additional_number'], '/^\d{4}$/D', 'buyer.additional_number', 'BR-KSA-65: a buyer additional number must be 4 digits.');
+        }
+        foreach (['seller' => $seller, 'buyer' => $buyer] as $party => $values) {
+            foreach (['registration_number', 'other_id'] as $field) {
+                if (! $this->blank($values[$field] ?? null)) {
+                    $this->format($values[$field], '/^[A-Za-z0-9]+$/D', $party.'.'.$field, 'BR-KSA-14: an identification number may contain only alphanumeric characters.');
+                }
+            }
+        }
+    }
+
+    private function format(mixed $value, string $pattern, string $field, string $message): void
+    {
+        if (! is_string($value) || ! preg_match($pattern, $value)) {
+            throw new InvalidArgumentException($message.' ('.$field.')');
+        }
+    }
+
+    private function blank(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && trim($value) === '');
     }
 
     private function required(mixed $value, string $field): void

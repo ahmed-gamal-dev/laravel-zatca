@@ -55,6 +55,15 @@ $builder = new InvoiceBuilder;
 $standardXml = $builder->build($invoice);
 $values['invoice']['type_name'] = '0200000';
 $simplifiedXml = $builder->build(InvoiceData::fromArray($values));
+
+// Credit and debit notes reuse the same values and name the corrected invoice.
+$noteValues = $values;
+$noteValues['invoice']['billing_reference'] = 'FAKE-INVOICE-0000';
+$creditNoteXml = $builder->creditNote(InvoiceData::fromArray($noteValues));
+$debitNoteXml = $builder->debitNote(InvoiceData::fromArray($noteValues));
+expectDemo(str_contains($creditNoteXml, '>381</cbc:InvoiceTypeCode>'), 'Credit note type code missing.');
+expectDemo(str_contains($debitNoteXml, '>383</cbc:InvoiceTypeCode>'), 'Debit note type code missing.');
+expectDemo(str_contains($creditNoteXml, 'FAKE-INVOICE-0000'), 'Credit note billing reference missing.');
 expectDemo(XmlDocument::parse($standardXml)->documentElement->localName === 'Invoice', 'Invalid generated XML.');
 
 // This numeric VAT passes shape validation only and identifies no real taxpayer.
@@ -148,7 +157,8 @@ expectDemo($warning->accepted && count($warning->warnings()) === 1, 'Warning par
 $safeJson = json_encode([$compliance, $credentials], JSON_THROW_ON_ERROR);
 expectDemo(! str_contains($safeJson, 'FAKE-COMPLIANCE-SECRET') && ! str_contains(print_r($compliance, true), $rawToken), 'Sensitive artifacts escaped debug/JSON redaction.');
 
-printf("Built and signed standard and simplified fake invoices.\n");
+printf("Built standard, simplified, credit-note and debit-note fake invoices.\n");
+printf("Verified payment means, supply date and billing reference rules.\n");
 printf("Verified invoice hash, UUID, first/subsequent PIH, stamp and phase 1/2 QR.\n");
 printf("Generated fresh/reused-key CSRs and normalized a disposable certificate in memory.\n");
 printf("Faked all five API operations; parsed acceptance, warnings and error codes.\n");

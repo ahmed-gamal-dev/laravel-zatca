@@ -5,3 +5,5 @@
 /.env
 .DS_Store
 ._*
+
+/tests/Fixtures/ubl/
