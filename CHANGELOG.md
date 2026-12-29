@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 - 2026-12-30
+
+- Added opt-in smart installer command `php artisan zatca:install-ui` (supports `--api`, `--ui`, `--no-inject`) that auto-detects host dashboard Settings or Sidebar (Inertia/Workdo, Filament, Blade) and enables the standalone `/zatca/settings` UI and/or headless JSON API.
+- Added opt-in headless JSON API endpoints (`GET/PUT /api/zatca/settings`, `POST /api/zatca/onboard`, `POST /api/zatca/preflight`) for React, Vue, Next.js, and mobile frontends with strict KSA validation and automatic secret redaction.
+- Added opt-in standalone Arabic/English Blade settings UI (`/zatca/settings`) and `SettingsStore` / `CertificateStore` helpers.
+
+## 1.1.0 - 2026-12-29
 
 - Standard invoices now carry `cac:PaymentMeans/cbc:PaymentMeansCode`, defaulting to `30` (credit transfer) and overridable per invoice with `invoice.payment_means_code`. ZATCA's BR-49 rejects a standard invoice without it.
 - `InvoiceBuilder::creditNote()` and `InvoiceBuilder::debitNote()` build document types 381 and 383 from the same normalized values. `invoice.billing_reference` names the corrected invoice and is required for both (BR-KSA-56).

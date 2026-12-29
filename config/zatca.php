@@ -6,6 +6,7 @@ return [
     'environment' => env('ZATCA_ENV', 'sandbox'),
     'http_timeout' => (int) env('ZATCA_HTTP_TIMEOUT', 30),
     'connect_timeout' => (int) env('ZATCA_CONNECT_TIMEOUT', 10),
+    'storage_path' => env('ZATCA_STORAGE_PATH', ''),
     'environments' => [
         'sandbox' => ['base_url' => env('ZATCA_SANDBOX_BASE_URL', '')],
         'simulation' => ['base_url' => env('ZATCA_SIMULATION_BASE_URL', '')],
@@ -17,5 +18,15 @@ return [
         'production_csid' => env('ZATCA_PRODUCTION_CSID_PATH', '/production/csids'),
         'reporting' => env('ZATCA_REPORTING_PATH', '/invoices/reporting/single'),
         'clearance' => env('ZATCA_CLEARANCE_PATH', '/invoices/clearance/single'),
+    ],
+    'ui' => [
+        'enabled' => env('ZATCA_UI_ENABLED', false),
+        'prefix' => env('ZATCA_UI_PREFIX', 'zatca'),
+        'middleware' => ['web', 'auth'],
+    ],
+    'api_routes' => [
+        'enabled' => env('ZATCA_API_ROUTES_ENABLED', false),
+        'prefix' => env('ZATCA_API_ROUTES_PREFIX', 'api/zatca'),
+        'middleware' => ['api', 'auth:sanctum'],
     ],
 ];
