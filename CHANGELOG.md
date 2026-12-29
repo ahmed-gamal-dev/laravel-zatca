@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 - 2026-12-30
+
+- Security hardening for `zatca:install-ui` UI & Headless API:
+  - Encrypts stored certificates, private keys, CSRs, tokens, and secrets at rest via Laravel `Crypt` (`APP_KEY`) and makes credential inputs strictly write-only (never rendered back in HTML or JSON).
+  - Protects opt-in UI and API routes behind `auth` plus a configurable Gate (`can:manage-zatca-settings` via `zatca.gate`) and configurable route prefixes (`zatca.ui.prefix` / `zatca.api_routes.prefix`), off by default.
+  - Requires an explicit `ENABLE PRODUCTION` confirmation phrase in both UI and API to switch to or unlock production (never a single checkbox).
+  - Added tests for Gate authorization, encrypted-at-rest storage + non-rendering, and explicit production confirmation.
+
 ## 1.2.0 - 2026-12-30
 
 - Added opt-in smart installer command `php artisan zatca:install-ui` (supports `--api`, `--ui`, `--no-inject`) that auto-detects host dashboard Settings or Sidebar (Inertia/Workdo, Filament, Blade) and enables the standalone `/zatca/settings` UI and/or headless JSON API.

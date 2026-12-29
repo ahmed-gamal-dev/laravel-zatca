@@ -14,11 +14,12 @@
     .card { background: #fff; border: 1px solid #c7ddd1; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
     label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; }
-    input[type="text"], select { width: 100%; padding: 9px 12px; border: 1px solid #c7ddd1; border-radius: 10px; font-size: 13.5px; }
+    input[type="text"], input[type="password"], select, textarea { width: 100%; padding: 9px 12px; border: 1px solid #c7ddd1; border-radius: 10px; font-size: 13.5px; }
     .btn { border: none; border-radius: 999px; padding: 10px 20px; font-weight: 700; cursor: pointer; background: #0f6b46; color: #fff; font-size: 13.5px; }
     .btn-outline { background: #e2f1e9; color: #072b1f; border: 1px solid #0f6b46; }
     .alert-ok { background: #dcfce7; color: #166534; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-weight: 600; }
     .alert-err { background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-weight: 600; }
+    .warn-box { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px; margin: 14px 0; }
     .ltr { direction: ltr; unicode-bidi: embed; font-family: monospace; font-size: 12px; }
   </style>
 </head>
@@ -26,7 +27,7 @@
 <div class="wrap">
   <div class="header">
     <h1>إعدادات الفوترة الإلكترونية (ZATCA Phase 2)</h1>
-    <p>ahmedgamal/laravel-zatca — شاشة إعدادات مدمجة وجاهزة</p>
+    <p>ahmedgamal/laravel-zatca — تخزين مشفّر للمفاتيح وحماية بـ Gate</p>
   </div>
 
   @if(session('zatca_success'))
@@ -35,6 +36,9 @@
   @if(session('zatca_error'))
     <div class="alert-err">{{ session('zatca_error') }}</div>
   @endif
+  @if($errors->any())
+    <div class="alert-err">{{ $errors->first() }}</div>
+  @endif
 
   <div class="card">
     <div class="grid">
@@ -42,7 +46,7 @@
         @php $c = $certificates[$envKey] ?? []; @endphp
         <div style="border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
           <strong>{{ $title }}</strong>:
-          <span>{{ !empty($c['ready']) ? 'Ready' : 'Not Configured' }}</span>
+          <span>{{ !empty($c['ready']) ? 'Ready (Encrypted)' : 'Not Configured' }}</span>
           <div class="ltr">CN: {{ $c['cn'] ?? '-' }} | Valid To: {{ $c['valid_to'] ?? '-' }}</div>
         </div>
       @endforeach
@@ -94,10 +98,36 @@
         <div><label>الدولة</label><input type="text" name="country_code" value="{{ $settings['country_code'] }}" required /></div>
       </div>
 
-      <div style="margin: 14px 0; display:flex; gap:18px; flex-wrap:wrap;">
-        <label><input type="checkbox" name="enabled" value="1" @checked($settings['enabled']) /> تفعيل ZATCA</label>
-        <label><input type="checkbox" name="api_enabled" value="1" @checked($settings['api_enabled']) /> تفعيل HTTP API</label>
-        <label><input type="checkbox" name="production_enabled" value="1" @checked($settings['production_enabled']) /> فتح بوابة الإنتاج الفعلية</label>
+      <div style="margin-top:16px; border-top:1px solid #e2e8f0; padding-top:14px;">
+        <strong>الشهادات والمفتاح الخاص (للكتابة فقط — تُحفظ مشفّرة ولا تُعرض أبداً)</strong>
+        <div class="grid" style="margin-top:8px;">
+          <div>
+            <label>Certificate PEM (Write-only)</label>
+            <textarea name="certificate_pem" rows="2" placeholder="اتركه فارغاً للإبقاء على الشهادة الحالية المشفّرة"></textarea>
+          </div>
+          <div>
+            <label>Private Key PEM (Write-only)</label>
+            <textarea name="private_key_pem" rows="2" placeholder="اتركه فارغاً للإبقاء على المفتاح الخاص المشفّر"></textarea>
+          </div>
+          <div>
+            <label>Binary Security Token (Write-only)</label>
+            <input type="password" name="binary_security_token" value="" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على القيمة الحالية" />
+          </div>
+          <div>
+            <label>CSID Secret (Write-only)</label>
+            <input type="password" name="secret" value="" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على القيمة الحالية" />
+          </div>
+        </div>
+      </div>
+
+      <div class="warn-box">
+        <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:10px;">
+          <label><input type="checkbox" name="enabled" value="1" @checked($settings['enabled']) /> تفعيل ZATCA</label>
+          <label><input type="checkbox" name="api_enabled" value="1" @checked($settings['api_enabled']) /> تفعيل HTTP API</label>
+          <label><input type="checkbox" name="production_enabled" value="1" @checked($settings['production_enabled']) /> تفعيل بوابة الإنتاج الفعلية</label>
+        </div>
+        <label>تأكيد صريح لتفعيل الإنتاج (اكتب <span class="ltr">ENABLE PRODUCTION</span> عند التبديل للإنتاج)</label>
+        <input type="text" name="production_confirmation" value="" placeholder="ENABLE PRODUCTION" class="ltr" />
       </div>
 
       <button type="submit" class="btn">حفظ إعدادات ZATCA</button>

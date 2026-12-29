@@ -12,10 +12,13 @@ use Ahmedgamal\Zatca\Support\SettingsStore;
 use Ahmedgamal\Zatca\ZatcaConfig;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class ZatcaApiController
 {
+    public const PRODUCTION_CONFIRMATION_PHRASE = 'ENABLE PRODUCTION';
+
     public function __construct(
         private readonly SettingsStore $settings,
         private readonly CertificateStore $certificates,
@@ -35,12 +38,44 @@ final class ZatcaApiController
 
     public function updateSettings(Request $request): JsonResponse
     {
-        $validated = $request->validate(SettingsStore::validationRules());
+        $rules = SettingsStore::validationRules() + [
+            'production_confirmation' => ['nullable', 'string'],
+            'certificate_pem' => ['nullable', 'string'],
+            'private_key_pem' => ['nullable', 'string'],
+            'binary_security_token' => ['nullable', 'string'],
+            'secret' => ['nullable', 'string'],
+        ];
+        $validated = $request->validate($rules);
+
+        $current = $this->settings->all();
+        $wantsProd = (($validated['environment'] ?? 'sandbox') === 'production')
+            || ((bool) ($validated['production_enabled'] ?? false) === true);
+        $alreadyProd = (($current['environment'] ?? 'sandbox') === 'production')
+            && ((bool) ($current['production_enabled'] ?? false) === true);
+
+        if ($wantsProd && ! $alreadyProd) {
+            $phrase = trim((string) ($validated['production_confirmation'] ?? ''));
+            if ($phrase !== self::PRODUCTION_CONFIRMATION_PHRASE) {
+                throw ValidationException::withMessages([
+                    'production_confirmation' => ['Enabling production requires explicit confirmation: type "'.self::PRODUCTION_CONFIRMATION_PHRASE.'".'],
+                ]);
+            }
+        }
+
         $saved = $this->settings->save($validated);
+        $env = (string) $saved['environment'];
+        $this->certificates->savePartialSecrets(
+            environment: $env,
+            certificatePem: $validated['certificate_pem'] ?? null,
+            privateKeyPem: $validated['private_key_pem'] ?? null,
+            rawToken: $validated['binary_security_token'] ?? null,
+            secret: $validated['secret'] ?? null,
+        );
 
         return response()->json([
             'message' => 'ZATCA settings saved.',
             'settings' => $saved,
+            'certificate' => $this->certificates->inspect($env),
         ]);
     }
 

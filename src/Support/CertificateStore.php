@@ -12,6 +12,8 @@ use Ahmedgamal\Zatca\Xml\InvoiceBuilder;
 use Ahmedgamal\Zatca\Xml\InvoiceChain;
 use Ahmedgamal\Zatca\Xml\InvoiceUuid;
 use Ahmedgamal\Zatca\Xml\InvoiceValidator;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Crypt;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -46,6 +48,7 @@ final class CertificateStore
         $info = [
             'environment' => $environment,
             'ready' => false,
+            'encrypted_at_rest' => false,
             'has_cert' => is_file($certPath),
             'has_key' => is_file($keyPath),
             'has_token' => is_file($tokenPath),
@@ -55,12 +58,12 @@ final class CertificateStore
             'serial' => null,
             'valid_from' => null,
             'valid_to' => null,
-            'token_len' => is_file($tokenPath) ? strlen(trim((string) file_get_contents($tokenPath))) : 0,
-            'secret_len' => is_file($secretPath) ? strlen(trim((string) file_get_contents($secretPath))) : 0,
+            'token_len' => 0,
+            'secret_len' => 0,
         ];
 
         if ($info['has_cert']) {
-            $pem = (string) file_get_contents($certPath);
+            $pem = $this->readEncrypted($certPath);
             $parsed = @openssl_x509_parse($pem);
             if (is_array($parsed)) {
                 $info['cn'] = $parsed['subject']['CN'] ?? null;
@@ -69,8 +72,19 @@ final class CertificateStore
                 $info['valid_to'] = isset($parsed['validTo_time_t']) ? gmdate('Y-m-d', $parsed['validTo_time_t']) : null;
             }
             if ($info['has_key']) {
-                $info['key_matches_cert'] = @openssl_x509_check_private_key($pem, (string) file_get_contents($keyPath)) === true;
+                $keyPem = $this->readEncrypted($keyPath);
+                $info['key_matches_cert'] = @openssl_x509_check_private_key($pem, $keyPem) === true;
+                $rawKeyDisk = (string) file_get_contents($keyPath);
+                $info['encrypted_at_rest'] = ! str_contains($rawKeyDisk, 'BEGIN PRIVATE KEY')
+                    && ! str_contains($rawKeyDisk, 'BEGIN EC PRIVATE KEY');
             }
+        }
+
+        if ($info['has_token']) {
+            $info['token_len'] = strlen(trim($this->readEncrypted($tokenPath)));
+        }
+        if ($info['has_secret']) {
+            $info['secret_len'] = strlen(trim($this->readEncrypted($secretPath)));
         }
 
         $info['ready'] = $info['has_cert']
@@ -96,16 +110,40 @@ final class CertificateStore
             mkdir($dir, 0700, true);
         }
 
-        file_put_contents($dir.'/certificate.csr', $csrPem);
-        file_put_contents($dir.'/private.pem', $privateKeyPem);
-        @chmod($dir.'/private.pem', 0600);
-        file_put_contents($dir.'/certificate.pem', $certificatePem);
-        file_put_contents($dir.'/binary_security_token.txt', $rawToken);
-        file_put_contents($dir.'/secret.txt', $secret);
-        @chmod($dir.'/secret.txt', 0600);
+        $this->writeEncrypted($dir.'/certificate.csr', $csrPem);
+        $this->writeEncrypted($dir.'/private.pem', $privateKeyPem);
+        $this->writeEncrypted($dir.'/certificate.pem', $certificatePem);
+        $this->writeEncrypted($dir.'/binary_security_token.txt', $rawToken);
+        $this->writeEncrypted($dir.'/secret.txt', $secret);
 
         if ($complianceCertificatePem !== null) {
-            file_put_contents($dir.'/compliance_certificate.pem', $complianceCertificatePem);
+            $this->writeEncrypted($dir.'/compliance_certificate.pem', $complianceCertificatePem);
+        }
+    }
+
+    public function savePartialSecrets(
+        string $environment,
+        ?string $certificatePem = null,
+        ?string $privateKeyPem = null,
+        ?string $rawToken = null,
+        ?string $secret = null,
+    ): void {
+        $dir = $this->envDir($environment);
+        if (! is_dir($dir)) {
+            mkdir($dir, 0700, true);
+        }
+
+        if ($certificatePem !== null && trim($certificatePem) !== '') {
+            $this->writeEncrypted($dir.'/certificate.pem', trim($certificatePem));
+        }
+        if ($privateKeyPem !== null && trim($privateKeyPem) !== '') {
+            $this->writeEncrypted($dir.'/private.pem', trim($privateKeyPem));
+        }
+        if ($rawToken !== null && trim($rawToken) !== '') {
+            $this->writeEncrypted($dir.'/binary_security_token.txt', trim($rawToken));
+        }
+        if ($secret !== null && trim($secret) !== '') {
+            $this->writeEncrypted($dir.'/secret.txt', trim($secret));
         }
     }
 
@@ -126,8 +164,8 @@ final class CertificateStore
         $certPath = ($environment === 'sandbox' && is_file($dir.'/compliance_certificate.pem'))
             ? $dir.'/compliance_certificate.pem'
             : $dir.'/certificate.pem';
-        $certPem = (string) file_get_contents($certPath);
-        $keyPem = (string) file_get_contents($dir.'/private.pem');
+        $certPem = $this->readEncrypted($certPath);
+        $keyPem = $this->readEncrypted($dir.'/private.pem');
 
         $today = gmdate('Y-m-d');
         $payload = [
@@ -188,5 +226,21 @@ final class CertificateStore
             'tlv_tag_count' => count($tags),
             'submitted_to_zatca' => false,
         ];
+    }
+
+    private function writeEncrypted(string $path, string $plaintext): void
+    {
+        file_put_contents($path, Crypt::encryptString($plaintext));
+        @chmod($path, 0600);
+    }
+
+    private function readEncrypted(string $path): string
+    {
+        $raw = (string) file_get_contents($path);
+        try {
+            return Crypt::decryptString($raw);
+        } catch (DecryptException) {
+            return $raw;
+        }
     }
 }
