@@ -120,6 +120,11 @@
         </div>
       </div>
 
+      <div style="margin-top:14px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:12px; display:flex; gap:20px; flex-wrap:wrap;">
+        <label><input type="checkbox" name="auto_report_pos" value="1" @checked($settings['auto_report_pos'] ?? false) /> الترحيل التلقائي لفواتير نقاط البيع ومرتجعاتها (POS Auto-Report)</label>
+        <label><input type="checkbox" name="auto_submit_invoices" value="1" @checked($settings['auto_submit_invoices'] ?? false) /> الترحيل التلقائي لفواتير المبيعات المعتمدة (Auto-Submit Invoices)</label>
+      </div>
+
       <div class="warn-box">
         <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:10px;">
           <label><input type="checkbox" name="enabled" value="1" @checked($settings['enabled']) /> تفعيل ZATCA</label>

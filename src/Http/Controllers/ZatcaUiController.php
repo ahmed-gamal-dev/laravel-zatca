@@ -44,6 +44,8 @@ final class ZatcaUiController
         $validated['enabled'] = $request->boolean('enabled');
         $validated['api_enabled'] = $request->boolean('api_enabled');
         $validated['production_enabled'] = $request->boolean('production_enabled');
+        $validated['auto_report_pos'] = $request->boolean('auto_report_pos');
+        $validated['auto_submit_invoices'] = $request->boolean('auto_submit_invoices');
 
         $current = $this->settings->all();
         $wantsProd = ($validated['environment'] === 'production') || $validated['production_enabled'];

@@ -261,4 +261,47 @@ class XmlTest extends TestCase
 
         return $xp;
     }
+
+    public function test_credit_note_emits_ksa10_instruction_note_by_default_and_custom(): void
+    {
+        $fixture = require __DIR__.'/Fixtures/invoice.php';
+        $fixture['invoice']['type_code'] = '381';
+        $fixture['invoice']['billing_reference'] = 'INV-2026-0001';
+
+        $xmlDefault = (new \Ahmedgamal\Zatca\Xml\InvoiceBuilder())->creditNote(\Ahmedgamal\Zatca\Data\InvoiceData::fromArray($fixture));
+        $this->assertStringContainsString('<cbc:InstructionNote>Credit/Debit note adjustment</cbc:InstructionNote>', $xmlDefault);
+
+        $fixture['invoice']['instruction_note'] = 'Customer returned damaged item';
+        $xmlCustom = (new \Ahmedgamal\Zatca\Xml\InvoiceBuilder())->creditNote(\Ahmedgamal\Zatca\Data\InvoiceData::fromArray($fixture));
+        $this->assertStringContainsString('<cbc:InstructionNote>Customer returned damaged item</cbc:InstructionNote>', $xmlCustom);
+    }
+
+    public function test_invoice_data_normalizes_tax_exemption_reason_aliases_for_outside_scope_lines(): void
+    {
+        $fixture = require __DIR__.'/Fixtures/invoice.php';
+        $fixture['lines'] = [[
+            'name' => 'Agricultural Item',
+            'quantity' => '1.00',
+            'unit_price' => '120.00',
+            'discount_amount' => '0.00',
+            'tax_percentage' => '0.00',
+            'tax_amount' => '0.00',
+            'line_total' => '120.00',
+            'tax_category' => 'O',
+            'tax_exemption_reason_code' => 'VATEX-SA-OOS',
+            'tax_exemption_reason' => 'Out of scope of VAT',
+        ]];
+        $fixture['totals'] = [
+            'subtotal' => '120.00',
+            'discount_amount' => '0.00',
+            'tax_amount' => '0.00',
+            'total_amount' => '120.00',
+        ];
+
+        $data = \Ahmedgamal\Zatca\Data\InvoiceData::fromArray($fixture);
+        (new \Ahmedgamal\Zatca\Xml\InvoiceValidator())->validate($data);
+        $xml = (new \Ahmedgamal\Zatca\Xml\InvoiceBuilder())->build($data);
+
+        $this->assertStringContainsString('<cbc:TaxExemptionReasonCode>VATEX-SA-OOS</cbc:TaxExemptionReasonCode>', $xml);
+    }
 }

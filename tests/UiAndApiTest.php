@@ -230,4 +230,21 @@ class UiAndApiTest extends TestCase
         }
         @rmdir($dir);
     }
+
+    public function test_settings_store_persists_auto_report_toggles(): void
+    {
+        $tmp = sys_get_temp_dir().'/zatca-auto-settings-'.bin2hex(random_bytes(4));
+        $store = new \Ahmedgamal\Zatca\Support\SettingsStore($tmp);
+
+        $defaults = $store->all();
+        $this->assertFalse($defaults['auto_report_pos']);
+        $this->assertFalse($defaults['auto_submit_invoices']);
+
+        $saved = $store->save(['auto_report_pos' => true, 'auto_submit_invoices' => true]);
+        $this->assertTrue($saved['auto_report_pos']);
+        $this->assertTrue($saved['auto_submit_invoices']);
+
+        @unlink($store->path());
+        @rmdir($tmp);
+    }
 }

@@ -119,6 +119,10 @@ final class InvoiceBuilder
         // 30 (credit transfer) is the ZATCA default for a B2B tax invoice.
         $paymentMeans = $this->cac($doc, $root, $cac, 'PaymentMeans');
         $this->cbc($doc, $paymentMeans, $cbc, 'PaymentMeansCode', (string) ($h['payment_means_code'] ?? '30'));
+        if (in_array((string) ($h['type_code'] ?? '388'), ['381', '383'], true)) {
+            $note = trim((string) ($h['instruction_note'] ?? $h['reason'] ?? ''));
+            $this->cbc($doc, $paymentMeans, $cbc, 'InstructionNote', $note !== '' ? $note : 'Credit/Debit note adjustment');
+        }
 
         // Tax total.
         $taxTotal = $this->cac($doc, $root, $cac, 'TaxTotal');

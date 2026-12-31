@@ -3,6 +3,8 @@
 return [
     'api_enabled' => env('ZATCA_API_ENABLED', false),
     'production_enabled' => env('ZATCA_PRODUCTION_ENABLED', false),
+    'auto_report_pos' => env('ZATCA_AUTO_REPORT_POS', false),
+    'auto_submit_invoices' => env('ZATCA_AUTO_SUBMIT_INVOICES', false),
     'environment' => env('ZATCA_ENV', 'sandbox'),
     'http_timeout' => (int) env('ZATCA_HTTP_TIMEOUT', 30),
     'connect_timeout' => (int) env('ZATCA_CONNECT_TIMEOUT', 10),
